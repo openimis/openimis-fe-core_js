@@ -1,15 +1,14 @@
 import React, { Component, Fragment } from "react";
-import { injectIntl } from "react-intl";
+import { injectIntl, formatMessage } from "../../helpers/i18n";
 import _ from "lodash-uuid";
 
-import { MenuItem, IconButton, TextField } from "@mui/material";
+import { CircularProgress, MenuItem, IconButton, InputLabel, TextField } from "@mui/material";
 import { styled } from "@mui/material/styles";
 import GetIconComponent from "../../helpers/icons";
 
 const ClearIcon = GetIconComponent("Clear");
 import FormattedMessage from "../generics/FormattedMessage";
 import TextInput from "./TextInput";
-import { formatMessage } from "../../helpers/i18n";
 import withModulesManager from "../../helpers/modules";
 import { DEFAULT } from "../../constants";
 
@@ -32,6 +31,10 @@ const StyledSelectInput = styled("div")(({ theme }) => ({
 function EmptyComponent() {
   return <div />;
 }
+
+// MUI 9 renders a select's label as a <div>: keep the <label> that pages, user
+// scripts and the UAT suite locate fields by (TextField passes component "div").
+const SelectLabel = React.forwardRef((props, ref) => <InputLabel {...props} ref={ref} component="label" />);
 
 class SelectInput extends Component {
   constructor(props) {
@@ -88,15 +91,26 @@ class SelectInput extends Component {
       required = false,
       placeholder,
       title = "",
+      loading = false,
     } = this.props;
     if (!options) return null;
     let valueStr = null;
     if (!!readOnly) {
-      valueStr = options.filter((o) => JSON.stringify(o.value) === JSON.stringify(value)).map((o) => o.label);
+      // A string, not the array of matching labels: TextInput compares its value by identity,
+      // and a new array on every render made it call setState during each commit. Joined the
+      // way the input used to stringify the array, so the displayed text is unchanged.
+      valueStr = options
+        .filter((o) => JSON.stringify(o.value) === JSON.stringify(value))
+        .map((o) => o.label)
+        .join(",");
     }
     const labelText = strLabel ?? (label ? formatMessage(intl, module, label) : null);
     const moduleProp = intl?.messages?.[`${module}.pickerNoOptionsLabel`] ? module : "core";
-    const selectValue = value === null || value === undefined ? "" : JSON.stringify(value);
+    const optionValues = options.map((o) => (o.value === null ? "" : JSON.stringify(o.value)));
+    const currentValue = value === null || value === undefined ? "" : JSON.stringify(value);
+    // Fall back to the empty value when the current one is not among the options (e.g. options still
+    // loading): MUI otherwise logs an out-of-range warning on every render of the select.
+    const selectValue = optionValues.includes(currentValue) ? currentValue : "";
     return (
       <StyledSelectInput>
         <Fragment>
@@ -112,18 +126,21 @@ class SelectInput extends Component {
               name={name}
               value={selectValue}
               onChange={this._onChange}
-              InputProps={{
-                endAdornment: this.renderEndAdornment(),
-              }}
-              SelectProps={{
-                labelId: `label-${this.uuid}`,
-                label: withLabel ? labelText : undefined,
-                IconComponent: this.renderIconComponent(),
-                displayEmpty: !!placeholder,
-                ...(withLabel ? null : { style: { marginTop: "0px" } }),
-              }}
               title={title}
-            >
+              slots={{ inputLabel: SelectLabel }}
+              slotProps={{
+                input: {
+                  endAdornment: this.renderEndAdornment(),
+                },
+
+                select: {
+                  labelId: `label-${this.uuid}`,
+                  label: withLabel ? labelText : undefined,
+                  IconComponent: this.renderIconComponent(),
+                  displayEmpty: !!placeholder,
+                  ...(withLabel ? null : { style: { marginTop: "0px" } }),
+                }
+              }}>
               {placeholder && (
                 <MenuItem disabled value="">
                   <FormattedMessage module={module} id={placeholder} />
@@ -132,15 +149,20 @@ class SelectInput extends Component {
 
               {options.length === 0 && (
                 <MenuItem disabled key={`${module}-${name}-option-0`}>
-                  <FormattedMessage module={moduleProp} id="pickerNoOptionsLabel" />
+                  {/* An empty list is not "no options" while the picker is still fetching them. */}
+                  {loading ? (
+                    <>
+                      <CircularProgress size={16} color="inherit" sx={{ mr: 1 }} />
+                      <FormattedMessage module="core" id="Autocomplete.loadingText" />
+                    </>
+                  ) : (
+                    <FormattedMessage module={moduleProp} id="pickerNoOptionsLabel" />
+                  )}
                 </MenuItem>
               )}
 
               {options.map((option, idx) => (
-                <MenuItem
-                  key={`${module}-${name}-option-${idx}`}
-                  value={option.value === null ? "" : JSON.stringify(option.value)}
-                >
+                <MenuItem key={`${module}-${name}-option-${idx}`} value={optionValues[idx]}>
                   {option.label}
                 </MenuItem>
               ))}

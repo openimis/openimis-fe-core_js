@@ -1,8 +1,7 @@
 import React, { Component } from "react";
 import { connect } from "react-redux";
 import { bindActionCreators } from "redux";
-import { injectIntl } from "react-intl";
-import { formatMessage } from "../helpers/i18n";
+import { injectIntl, formatMessage } from "../helpers/i18n";
 import SelectInput from "../components/inputs/SelectInput";
 import withModulesManager from "../helpers/modules";
 import { fetchLanguages } from "../actions";
@@ -39,6 +38,9 @@ class LanguagePicker extends Component {
       readOnly = false,
       required = false,
       withNull = false, // , nullLabel = null
+      fetching,
+      fetched,
+      error,
     } = this.props;
     let options = !!languages ? languages.map((v) => ({ value: v.code, label: v.name })) : [];
     if (withNull) {
@@ -57,6 +59,8 @@ class LanguagePicker extends Component {
         required={required}
         withNull={withNull}
         nullLabel={this.nullDisplay}
+        // Also loading before the delayed fetch starts; an error ends it.
+        loading={fetching || (!fetched && !error)}
       />
     );
   }
@@ -66,6 +70,7 @@ const mapStateToProps = (state) => ({
   languages: state.core.languages,
   fetching: state.core.fetchingLanguages,
   fetched: state.core.fetchedLanguages,
+  error: state.core.errorLanguages,
 });
 
 const mapDispatchToProps = (dispatch) => {

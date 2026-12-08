@@ -2,9 +2,8 @@ import React, { Component } from "react";
 import clsx from "clsx";
 import { connect } from "react-redux";
 import { styled } from "@mui/material/styles";
-import { injectIntl } from "react-intl";
+import { injectIntl, formatMessage, formatMessageWithValues } from "../../helpers/i18n";
 import { TextField } from "@mui/material";
-import { formatMessage, formatMessageWithValues } from "../../helpers/i18n";
 import { DEFAULT } from "../../constants";
 import withModulesManager from "../../helpers/modules";
 
@@ -36,6 +35,8 @@ const StyledTextInput = styled('div')(({ theme }) => ({
   },
 }));
 
+const MAX_PENDING_ECHOES = 50;
+
 const getNestedValue = (object, path) =>
   path?.split(".").reduce((current, key) => current?.[key], object);
 
@@ -59,25 +60,37 @@ class TextInput extends Component {
     maxLengthReached: false,
     maxLength: null,
   };
+
+  // Values handed to `onChange` whose echo has not come back yet. The input keeps its own
+  // state, so the value prop returns asynchronously (store round trip, a caller debouncing
+  // onChange, ...) and an echo is stale by the time it lands: without this it would
+  // overwrite the characters typed in the meantime.
+  pendingEchoes = [];
+
+  formattedValue = () => {
+    const value = this.props.value ?? "";
+    return this.props.formatInput ? this.props.formatInput(value) : value;
+  };
+
   componentDidMount() {
-    let value = this.props.value ?? "";
-    if (!!this.props.formatInput) {
-      value = this.props.formatInput(value);
-    }
+    const value = this.formattedValue();
     if (value !== this.state.value) {
       this.setState({ value });
     }
   }
   componentDidUpdate(prevProps, prevState, snapshot) {
-    if (prevProps.reset !== this.props.reset || prevProps.value !== this.props.value) {
-      let value = this.props.value ?? "";
-      if (!!this.props.formatInput) {
-        value = this.props.formatInput(value);
-      }
-      if (value !== this.state.value) {
-        this.setState({ value });
-      }
+    const isReset = prevProps.reset !== this.props.reset;
+    if (!isReset && prevProps.value === this.props.value) return;
+    const value = this.formattedValue();
+    const echoIndex = isReset ? -1 : this.pendingEchoes.indexOf(value);
+    if (echoIndex !== -1) {
+      // This input's own value, coming back: whatever was typed since is newer.
+      this.pendingEchoes.splice(0, echoIndex + 1);
+      return;
     }
+    // A value the input never emitted is a genuine change from the outside.
+    this.pendingEchoes = [];
+    if (value !== this.state.value) this.setState({ value });
   }
 
   getMaxLength = () => {
@@ -117,16 +130,18 @@ class TextInput extends Component {
       maxLengthReached = true;
     }
 
-    this.setState(
-      {
-        value,
-        maxLengthReached,
-        maxLength,
-      },
-      () => {
-        this.props.onChange?.(this.state.value);
-      }
-    );
+    this.setState({
+      value,
+      maxLengthReached,
+      maxLength,
+    });
+    this.pendingEchoes.push(value);
+    // A caller that never feeds the value back must not grow this without bound.
+    if (this.pendingEchoes.length > MAX_PENDING_ECHOES) this.pendingEchoes.shift();
+    // Called from the event, not from a setState callback: React then commits the caller's
+    // update together with this one. From the callback, it is a nested update of the
+    // commit, and React 19 throws after 50 of them when keystrokes come in one burst.
+    this.props.onChange?.(value);
   };
 
   render() {
@@ -143,13 +158,22 @@ class TextInput extends Component {
       helperText,
       type,
       modulesManager,
+      // Injected by connect()/consumed by this component only: must not reach the DOM
+      dispatch,
+      maxLengthConstraints,
+      maxLengthKey,
+      reset,
       ...others
     } = this.props;
 
     const maxLength = this.getMaxLength();
     const effectiveInputProps = maxLength ? { ...inputProps, maxLength } : inputProps;
     const err = error || this.state.maxLengthReached;
-    const msg = this.state.maxLengthReached ? formatMessageWithValues(this.props.intl, "core", "input.maxLengthReached", { max: this.state.maxLength }) : helperText;
+    // `error` may carry the validation message itself (NumberInput/FormattedNumberInput
+    // pass min/max messages this way); surface it instead of only reddening the field
+    const msg = this.state.maxLengthReached
+      ? formatMessageWithValues(this.props.intl, "core", "input.maxLengthReached", { max: this.state.maxLength })
+      : (typeof error === "string" ? error : helperText);
     return (
       <StyledTextInput>
         <TextField
@@ -162,12 +186,15 @@ class TextInput extends Component {
           fullWidth
           disabled={readOnly}
           label={!!label && formatMessage(intl, module, label)}
-          InputProps={{ inputProps: effectiveInputProps, startAdornment, endAdornment }}
           onChange={this._onChange}
           value={this.state.value}
           error={Boolean(err)}
           helperText={msg}
           type={type}
+          slotProps={{
+            ...others.slotProps,
+            input: { ...others.slotProps?.input, inputProps: effectiveInputProps, startAdornment, endAdornment },
+          }}
         />
       </StyledTextInput>
     );

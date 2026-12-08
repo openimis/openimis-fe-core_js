@@ -106,15 +106,20 @@ const SetPasswordPage = ({ fetchPasswordPolicy, passwordPolicy }) => {
   const onSubmit = async (e) => {
     e.preventDefault();
     if (isValid) {
-      const result = await mutate({
-        username: credentials.username,
-        token: credentials.token,
-        newPassword: credentials.password,
-      });
-      if (result?.setPassword.success) {
+      let result;
+      try {
+        result = await mutate({
+          username: credentials.username,
+          token: credentials.token,
+          newPassword: credentials.password,
+        });
+      } catch {
+        // Refused by the server: already journalled, the page only has to say it failed.
+      }
+      if (result?.setPassword?.success) {
         history.push("/");
       } else {
-        handleSetPasswordError(result?.setPassword.error || formatMessage("error"));
+        handleSetPasswordError(result?.setPassword?.error || formatMessage("error"));
       }
     }
   };
@@ -135,8 +140,14 @@ const SetPasswordPage = ({ fetchPasswordPolicy, passwordPolicy }) => {
         <Helmet title={formatMessage("pageTitle")} />
         <Paper className="paper" elevation={2}>
           <form onSubmit={onSubmit}>
-            <Box p={6} width={450}>
-              <Grid container spacing={2} direction="column" alignItems="stretch">
+            <Box
+              sx={{
+                p: 6,
+                width: 450
+              }}>
+              <Grid container spacing={2} direction="column" sx={{
+                alignItems: "stretch"
+              }}>
                 <Grid>
                   <TextInput
                     required
@@ -192,7 +203,9 @@ const SetPasswordPage = ({ fetchPasswordPolicy, passwordPolicy }) => {
                 )}
                 {error && (
                   <Grid>
-                    <Box color="error.main">{error}</Box>
+                    <Box sx={{
+                      color: "error.main"
+                    }}>{error}</Box>
                   </Grid>
                 )}
                 <Grid>

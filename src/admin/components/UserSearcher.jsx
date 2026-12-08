@@ -1,7 +1,7 @@
 import React, { Component } from "react";
 import { bindActionCreators } from "redux";
 import { connect } from "react-redux";
-import { injectIntl } from "react-intl";
+import { injectIntl } from "../../helpers/i18n";
 import { useTheme, styled } from "@mui/material/styles";
 import GetIconComponent from "../../helpers/icons";
 const TabIcon = GetIconComponent("Tab");
@@ -22,6 +22,10 @@ import { DEFAULT, RIGHT_USER_DELETE } from "../constants";
 import UserFilter from "./UserFilter";
 
 const USER_SEARCHER_CONTRIBUTION_KEY = "user.UserSearcher";
+
+// Deletion is recorded on the user's InteractiveUser, not on User, and that is the
+// record `showDeleted` filters on; `active` is the marker its model family reads.
+const isDeletedUser = (user) => user?.iUser?.active === false;
 
 const styles = (theme) => ({
   horizontalButtonContainer: theme.buttonContainer?.horizontal ?? {},
@@ -159,7 +163,7 @@ class UserSearcher extends Component {
                 tooltip: formatMessage(this.props.intl, "admin.user", "openNewTab"),
                 onClick: () => this.props.onDoubleClick(u, true)
               },
-              this.props.rights.includes(RIGHT_USER_DELETE) && !u.validityTo && {
+              this.props.rights.includes(RIGHT_USER_DELETE) && !isDeletedUser(u) && {
                 divider: true,
                 icon: <DeleteIcon />,
                 label: formatMessage(this.props.intl, "admin.user", "deleteUser.buttonText"),
@@ -210,7 +214,7 @@ class UserSearcher extends Component {
           aligns={this.getAligns}
           itemFormatters={this.itemFormatters}
           sorts={this.getSorts}
-          rowDisabled={(_, i) => i.validityTo || i.clientMutationId}
+          rowDisabled={(_, i) => isDeletedUser(i) || i.clientMutationId}
           rowLocked={(_, i) => i.clientMutationId}
           onDoubleClick={onDoubleClick}
         />
@@ -220,7 +224,7 @@ class UserSearcher extends Component {
 }
 
 const mapStateToProps = (state) => ({
-  rights: state.core?.i_user?.rights ?? [],
+  rights: state.core?.user?.i_user?.rights ?? [],
   users: state.admin.usersSummaries.items,
   usersPageInfo: state.admin.usersSummaries.pageInfo,
   fetchingUsers: state.admin.usersSummaries.isFetching,

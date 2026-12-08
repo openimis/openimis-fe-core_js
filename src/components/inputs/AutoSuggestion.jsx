@@ -8,7 +8,7 @@ import GetIconComponent from "../../helpers/icons";
 const ClearIcon = GetIconComponent("Clear");
 const SearchIcon = GetIconComponent("Search");
 import withModulesManager from "../../helpers/modules";
-import { injectIntl } from "react-intl";
+import { injectIntl } from "../../helpers/i18n";
 import _ from "lodash";
 import { DEFAULT } from "../../constants";
 
@@ -183,7 +183,8 @@ class AutoSuggestion extends Component {
     return this._truncate(this._allItems().filter((i) => regex.test(lookup(i))));
   };
 
-  renderInputComponent = ({ inputRef, ...inputProps }) => {
+  // `required` reaches the field here, as it does in select mode, or a mandatory picker shows no asterisk.
+  renderInputComponent = ({ inputRef, ...inputProps }, required = false) => {
     const { label } = this.props;
     return (
       <FormControl fullWidth variant={this.inputVariant}>
@@ -191,24 +192,31 @@ class AutoSuggestion extends Component {
           {...inputProps}
           variant={this.inputVariant}
           label={label}
-          InputLabelProps={inputProps.InputLabelProps}
+          required={required}
           inputRef={inputRef}
-          InputProps={{
-            ...inputProps.InputProps,
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-            endAdornment: (
-              <InputAdornment position="end">
-                <IconButton onClick={this.onClear}>
-                  <ClearIcon />
-                </IconButton>
-              </InputAdornment>
-            ),
-          }}
-        />
+          // Also MUI Autocomplete's renderInput (select mode): merge its slotProps (the
+          // input's ref and handlers) rather than replacing them.
+          slotProps={{
+            ...inputProps.slotProps,
+            input: {
+              ...inputProps.slotProps?.input,
+              ...inputProps.InputProps,
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton onClick={this.onClear}>
+                    <ClearIcon />
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+
+            inputLabel: { ...inputProps.slotProps?.inputLabel, ...inputProps.InputLabelProps },
+          }} />
       </FormControl>
     );
   };
@@ -221,6 +229,9 @@ class AutoSuggestion extends Component {
     this.setState(
       (state, props) => ({
         selected: props.getSuggestionValue(newValue),
+        // The input shows the picked label, which also closes the list (see
+        // _shouldRenderSuggestions). MUI 9 reports input changes to "" around a pick.
+        value: props.getSuggestionValue(newValue),
       }),
       () => this.props.onSuggestionSelected(newValue),
     );
@@ -271,7 +282,9 @@ class AutoSuggestion extends Component {
         module={module}
         strLabel={label}
         options={options}
-        value={selected}
+        // NOTE: `selected` is "" when nothing is picked; SelectInput expects null for "no value",
+        // otherwise it forwards the JSON-encoded `""` to MUI, which warns about an out-of-range value.
+        value={selected === "" ? null : selected}
         onChange={this.onOptionSelected}
         required={required}
         title={title}
@@ -294,9 +307,15 @@ class AutoSuggestion extends Component {
         }}
         value={value || ""}
         onChange={(event, newValue) => this.onSuggestionSelected(event, { newValue })}
-        onInputChange={(event, newValue) => this.onInputChange(event, { newValue })}
-        filterOptions={(options) => options} // Custom filtering handled by _getSuggestions
-        renderInput={(params) => this.renderInputComponent(params)}
+        // MUI 9 resets the input to "" when it mounts with a value: taking that emptied a
+        // picker given a value. The reset after a pick (to the picked label) still counts:
+        // it is what closes the list. Clearing by the user is reason "clear".
+        onInputChange={(event, newValue, reason) =>
+          !(reason === "reset" && newValue === "") && this.onInputChange(event, { newValue })
+        }
+        // Custom filtering handled by _getSuggestions
+        filterOptions={(options) => options}
+        renderInput={(params) => this.renderInputComponent(params, required)}
         renderOption={(props, option, { selected }) => (
           <li {...props} className={selected ? "suggestionHighlighted" : "suggestion"}>
             {this._renderSuggestion(option, { isHighlighted: selected })}
@@ -305,14 +324,17 @@ class AutoSuggestion extends Component {
         open={this._shouldRenderSuggestions(value)}
         onOpen={() => this.onSuggestionsFetchRequested({ value })}
         onClose={() => this.onSuggestionsClearRequested()}
-        disableClearable={true} // Handled by custom clear button
+        // Handled by custom clear button
+        disableClearable={true}
         disabled={disabled}
-        ListboxProps={{ className: "suggestionsList" }}
         freeSolo
         inputValue={value || ""}
-        renderTags={() => null} // Disable tags for single selection
+        // Disable tags for single selection
+        renderValue={() => null}
         {...{ title }}
-      />
+        slotProps={{
+          listbox: { className: "suggestionsList" }
+        }} />
     );
   };
 

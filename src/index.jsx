@@ -28,6 +28,7 @@ import {
 import AutoSuggestion from "./components/inputs/AutoSuggestion";
 import Autocomplete from "./components/inputs/Autocomplete";
 import Contributions from "./components/generics/Contributions";
+import Tab from "./components/generics/Tab";
 import Block from "./components/generics/Block";
 import ControlledField from "./components/generics/ControlledField";
 import Error from "./components/generics/Error";
@@ -78,8 +79,11 @@ import reducer from "./reducer";
 import ErrorBoundary from "./helpers/ErrorBoundary";
 import ConfirmDialog from "./components/dialogs/ConfirmDialog";
 import SelectDialog from "./components/dialogs/SelectDialog";
+import ResponsiveDialog from "./components/dialogs/ResponsiveDialog";
 import AdvancedFiltersDialog from "./components/dialogs/AdvancedFiltersDialog";
 import WarningBox from "./components/generics/WarningBox";
+import TabPanel from "./components/generics/TabPanel";
+import MetadataViewer from "./components/generics/MetadataViewer";
 import {
   baseApiUrl,
   apiHeaders,
@@ -87,10 +91,13 @@ import {
   graphqlMutation,
   graphqlWithVariables,
   journalize,
+  autoJournalize,
   coreAlert,
   coreConfirm,
   clearConfirm,
   fetchMutation,
+  waitForMutation,
+  mutationErrorText,
   prepareMutation,
   clearCurrentPaginationPage,
   fetchCustomFilter,
@@ -125,6 +132,7 @@ import {
   dispatchMutationReq,
   dispatchMutationResp,
   dispatchMutationErr,
+  dispatchMutationDefault,
   openBlob,
   sort,
   formatSorter,
@@ -165,7 +173,13 @@ import { passwordGenerator } from "./helpers/passwordGenerator";
 import { createFieldsBasedOnJSON, renderInputComponent } from "./helpers/json-handler-utils";
 import withModulesManager, { useModulesManager, modulesManagerCtx } from "./helpers/modules";
 import { formatJsonField } from "./helpers/jsonExt";
-import { RIGHT_ROLE_SEARCH, CLEARED_STATE_FILTER, EXPORT_FILE_FORMATS, ROWS_PER_PAGE_OPTIONS } from "./constants";
+import {
+  RIGHT_ROLE_SEARCH,
+  CLEARED_STATE_FILTER,
+  DEFAULT,
+  EXPORT_FILE_FORMATS,
+  ROWS_PER_PAGE_OPTIONS,
+} from "./constants";
 import {
   GRID_RESPONSIVE_STANDARD,
   GRID_RESPONSIVE_SMALL,
@@ -192,6 +206,11 @@ const ROUTE_ADMIN_USER_NEW = "admin/users/new";
 
 const DEFAULT_CONFIG = {
   "showJournalSidebar": true,
+  // System-wide default number of rows per page, used when the user has no
+  // `defaultRowsPerPage` preference of their own. Must be one of ROWS_PER_PAGE_OPTIONS.
+  "defaultRowsPerPage": DEFAULT.ROWS_PER_PAGE,
+  // "auto" | true | false — see DEFAULT.LANGUAGE_QUICK_PICKER.
+  "languageQuickPicker": DEFAULT.LANGUAGE_QUICK_PICKER,
   "translations": [
     { key: "en", messages: messages_en },
     { key: "en", messages: messages_admin_en },
@@ -244,6 +263,7 @@ const DEFAULT_CONFIG = {
     { key: "core.MonthPicker", ref: MonthPicker },
     { key: "core.LanguagePicker", ref: LanguagePicker },
     { key: "core.AuthorityPicker", ref: AuthorityPicker },
+    { key: "core.TabPanel", ref: TabPanel },
     { key: "core.route.role", ref: ROUTE_ROLE },
     // Admin refs
     { key: "admin.UserPicker", ref: UserPicker },
@@ -282,6 +302,23 @@ const DEFAULT_CONFIG = {
     { path: "logout", component: LogoutPage, exact: true },
   ],
   "core.MainMenu": [{ name: "AdminMainMenu", id: "admin.MainMenu", text: "admin.mainMenu", icon: "LocationCity" }],
+  // Default profile dropdown, used when no backend config declares core.AppBarIcons.
+  // `impersonation` self-hides for non-superusers; an overriding config may omit it.
+  "core.AppBarIcons": [
+    {
+      id: "core.profileMenu",
+      position: 100,
+      icon: "AccountCircle",
+      text: "core.profileMenu",
+      entries: [
+        { id: "core.profileMenu.myProfile", position: 1, route: "profile/myProfile", icon: "AccountCircle", text: "core.profileMenu.myProfile" },
+        { id: "core.profileMenu.changePassword", position: 2, route: "profile/changePassword", icon: "Password", text: "core.profileMenu.changePassword" },
+        { position: 3, type: "impersonation" },
+        { position: 4, type: "divider" },
+        { position: 5, type: "language", text: "core.LanguagePicker.label" },
+      ],
+    },
+  ],
   "fe-core.menus": [],
   "fe-core.menu_strategy": "default",
   "invoice.SubjectAndThirdpartyPicker": [
@@ -315,7 +352,9 @@ export function combine(...hocs) {
 }
 
 export * from "./helpers/utils";
+export { injectIntl } from "./helpers/i18n";
 export {
+  Tab,
   GetIconComponent,
   Helmet,
   baseApiUrl,
@@ -326,7 +365,10 @@ export {
   graphqlWithVariables,
   graphqlMutation,
   journalize,
+  autoJournalize,
   fetchMutation,
+  waitForMutation,
+  mutationErrorText,
   fetchPasswordPolicy,
   prepareMutation,
   downloadExport,
@@ -361,6 +403,7 @@ export {
   dispatchMutationReq,
   dispatchMutationResp,
   dispatchMutationErr,
+  dispatchMutationDefault,
   parseData,
   pageInfo,
   formatServerError,
@@ -389,6 +432,8 @@ export {
   FatalError,
   AlertForwarder,
   WarningBox,
+  TabPanel,
+  MetadataViewer,
   SelectInput,
   TextInput,
   ValidatedTextInput,
@@ -417,6 +462,7 @@ export {
   SearcherPane,
   Filter,
   SelectDialog,
+  ResponsiveDialog,
   ConstantBasedPicker,
   CustomFilterFieldStatusPicker,
   CustomFilterTypeStatusPicker,

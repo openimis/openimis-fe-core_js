@@ -269,7 +269,7 @@ const RequireAuth = (props) => {
     if (configAppBar) {
       iconsEntries = configAppBar.entries || [];
     }
-    return prepareAppBarIcons(rights, intl, iconsEntries, routes);
+    return prepareAppBarIcons(rights, intl, iconsEntries, routes, modulesManager);
   });
 
   // Standalone LanguageQuickPicker visibility, configurable because the app-bar

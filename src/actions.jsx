@@ -39,7 +39,11 @@ const LANGUAGE_FULL_PROJECTION = () => ["name", "code"];
 
 const MODULEPERMISSION_FULL_PROJECTION = () => ["modulePermsList{moduleName, permissions{permsName, permsValue}}"];
 
-const CUSTOM_FILTER_FULL_PROJECTION = () => ["type", "code", "possibleFilters {field, filter, type}"];
+const CUSTOM_FILTER_FULL_PROJECTION = () => [
+  "type",
+  "code",
+  "possibleFilters {field, filter, type, options {value, label}}",
+];
 
 export function fetchCustomFilter(params) {
   const payload = formatQuery("customFilters", params, CUSTOM_FILTER_FULL_PROJECTION());

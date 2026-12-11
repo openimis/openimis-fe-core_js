@@ -15,6 +15,7 @@ import {
   formatQuery,
   formatServerError,
   getOperationName,
+  isCsrfError,
   isImpersonationError,
   isSessionError,
   normalizeGraphqlErrorMessage,
@@ -278,6 +279,16 @@ describe("isImpersonationError", () => {
   it("returns false otherwise", () => {
     expect(isImpersonationError([{ message: "Unauthorized" }])).toBe(false);
     expect(isImpersonationError()).toBe(false);
+  });
+});
+
+describe("isCsrfError", () => {
+  it("matches the CSRF failure message case- and quote-insensitively", () => {
+    expect(isCsrfError({ message: "'CSRF Token Missing Or Incorrect'" })).toBe(true);
+  });
+
+  it("does not match a bare mention of csrf", () => {
+    expect(isCsrfError({ message: "csrf cookie refreshed" })).toBe(false);
   });
 });
 

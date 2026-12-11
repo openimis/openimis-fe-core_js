@@ -13,7 +13,7 @@ vi.mock("../helpers/hooks", async () => ({
 
 import SecondFactorPage from "./SecondFactorPage";
 import { makeStore, mockModulesManager, renderWithProviders, screen, userEvent } from "../testing";
-import { Route } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 
 const messages = {
   "core.SecondFactorEnrolment.username.label": "Username",
@@ -50,7 +50,9 @@ const render = (hasSecondFactor, { secondFactor = true } = {}) => {
   return renderWithProviders(
     <>
       <SecondFactorPage />
-      <Route exact path="/" render={() => <div>home page</div>} />
+      <Routes>
+        <Route path="/" element={<div>home page</div>} />
+      </Routes>
     </>,
     { store, messages, modulesManager: withFlag(secondFactor), route: "/profile/secondFactor" },
   );

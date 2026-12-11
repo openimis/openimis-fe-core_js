@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { Route } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 
 vi.mock("../actions", async () => ({
   ...(await vi.importActual("../actions")),
@@ -15,7 +15,11 @@ const withFlag = (secondFactor) =>
   mockModulesManager({
     getConf: (module, key, defaultValue) => (key === "App.secondFactor" ? secondFactor : defaultValue),
   });
-const loginProbe = <Route path="/login" render={() => <div>login page</div>} />;
+const loginProbe = (
+  <Routes>
+    <Route path="/login" element={<div>login page</div>} />
+  </Routes>
+);
 
 describe("EnrolSecondFactorPage", () => {
   it("sends the visitor back to the login while the second factor is disabled (the default)", () => {

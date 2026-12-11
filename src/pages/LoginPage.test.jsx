@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Route } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 
 const { loginResult } = vi.hoisted(() => ({ loginResult: vi.fn() }));
 vi.mock("../actions", async () => ({
@@ -57,6 +57,9 @@ beforeEach(() => {
   // TextInput leaks props onto the DOM, so React warns on every render.
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
+// react-router 7: a probe is a Route inside Routes, and reads the location through the hook.
+const EnrolmentProbe = () => <div>enrolment for {useLocation().state?.username}</div>;
 
 describe("LoginPage with the second factor disabled (the default)", () => {
   it("renders no code field", () => {
@@ -181,10 +184,9 @@ describe("LoginPage with the second factor enabled", () => {
     renderLogin({
       secondFactor: true,
       extra: (
-        <Route
-          path="/second_factor/enrol"
-          render={({ location }) => <div>enrolment for {location.state?.username}</div>}
-        />
+        <Routes>
+          <Route path="/second_factor/enrol" element={<EnrolmentProbe />} />
+        </Routes>
       ),
     });
 

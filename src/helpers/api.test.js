@@ -214,6 +214,10 @@ describe("formatGraphQLError", () => {
       detail: "a; b",
     });
   });
+
+  it("reports a message repeated across rows only once", () => {
+    expect(formatGraphQLError(graphqlErrors("denied", "denied", "other")).detail).toBe("denied; other");
+  });
 });
 
 describe("normalizeGraphqlErrorMessage", () => {
@@ -233,15 +237,27 @@ describe("isSessionError", () => {
     expect(isSessionError(401)).toBe(true);
   });
 
-  it.each(["Unauthorized", "Invalid token", "Not authenticated", "Error decoding signature"])(
-    "leaves %s to the HTTP status",
-    (message) => {
-      expect(isSessionError(200, [{ message }])).toBe(false);
-    },
-  );
+  it("recognises a CSRF failure, the one such error returned as HTTP 200", () => {
+    expect(isSessionError(200, [{ message: "CSRF token missing or incorrect" }])).toBe(true);
+  });
 
-  it("recognises the CSRF message embedded in a longer string", () => {
+  it("recognises a CSRF message embedded in a longer string", () => {
     expect(isSessionError(200, [{ message: "GraphQL error: CSRF token missing or incorrect (code 42)" }])).toBe(true);
+  });
+
+  // The fuzzy SESSION_ERROR_MESSAGES set these used to match was dropped on
+  // purpose: the backend returns 401 for all of them, so matching the body text
+  // only risked false positives. They are session errors via their status, not
+  // their message.
+  it.each([
+    "Unauthorized",
+    "Invalid token",
+    "Not authenticated",
+    "Authentication credentials were not provided",
+    "Error decoding signature",
+  ])("does not match %s on HTTP 200, only via the 401 status", (message) => {
+    expect(isSessionError(200, [{ message }])).toBe(false);
+    expect(isSessionError(401, [{ message }])).toBe(true);
   });
 
   it("ignores unrelated errors", () => {
@@ -341,8 +357,7 @@ describe("mutation reducers", () => {
       expect(next.mutation.id).toBe("77");
     });
 
-    // Currently fails: the fallback is computed into a dead const and never returned.
-    it.fails("keeps the previous id when the response carries no internalId", () => {
+    it("keeps the previous id when the response carries no internalId", () => {
       const state = { mutation: { id: "cid" } };
 
       expect(dispatchMutationResp(state, "createInsuree", { payload: {} }).mutation.id).toBe("cid");
@@ -372,15 +387,16 @@ describe("clearExpiredSession", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("posts the cookie-deleting mutation with credentials", async () => {
+  it("posts the logout mutation with credentials", async () => {
     await clearExpiredSession();
 
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/graphql");
     expect(options.method).toBe("POST");
     expect(options.credentials).toBe("include");
-    expect(JSON.parse(options.body).query).toContain("deleteTokenCookie");
-    expect(JSON.parse(options.body).query).toContain("deleteRefreshTokenCookie");
+    // `logout`, not the deleteTokenCookie pair it replaced: only this one also
+    // tears down the Django session behind the cookies.
+    expect(JSON.parse(options.body).query).toContain("logout");
   });
 
   it("honours REACT_APP_API_URL", async () => {

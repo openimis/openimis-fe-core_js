@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { useSelector } from "react-redux";
-import { useHistory } from "react-router-dom";
-import { injectIntl } from "react-intl";
+import { useHistory } from "../helpers/history";
+import { injectIntl } from "../helpers/i18n";
 import { useModulesManager } from "../helpers/modules";
 import { useToast } from "../helpers/ToastContext";
 import {
@@ -21,28 +21,31 @@ function getMenus(modulesManager, key, rights, menuVariant, history, intl) {
   // get default entries
   const menuEntries = modulesManager.getMenuEntries();
   const unsortedMenuEntries = backendMenuConfigs.length > 0 ? backendMenuConfigs : menuEntries;
-  // Default contributionKey to id for all configs (backend/module); override if specified
-  unsortedMenuEntries.forEach((config) => {
-    if (!config.contributionKey) {
-      config.contributionKey = config.id; // Use id as key to pull submenus, e.g., "individual.MainMenu"
-    }
-    if (!config.entries && !config.submenus && !config.contributionKey) {
+  // Copy each config: the originals are owned by the modulesManager (module contributions and the
+  // backend `fe-core.menus` config) and are re-read on every render, so translating in place would
+  // burn the resolved label over the i18n key and leave the menu stuck in the first language used.
+  const preparedMenuConfigs = ensureArray(unsortedMenuEntries).map((config) => {
+    // Default contributionKey to id (e.g. "individual.MainMenu"); override if specified
+    const contributionKey = config.contributionKey || config.id;
+    if (!config.entries && !config.submenus && !contributionKey) {
       console.warn(`Menu ${config.id} has no entries or submenus or valid contributionKey.`);
     }
-    config.text = getMenuText(config.name || config.text, intl);
+    // `text` is the i18n key; `name` is only a fallback, since module contributions use it for an
+    // internal identifier ("InsureeMainMenu") that is not a translation key.
+    return { ...config, contributionKey, text: getMenuText(config.text || config.name, intl) };
   });
   // Sort by position (default 99 if missing; stable for duplicates)
-  const sortedMenuConfigs = unsortedMenuEntries.sort((a, b) => (a.position || 99) - (b.position || 99));
+  const sortedMenuConfigs = preparedMenuConfigs.sort((a, b) => (a.position || 99) - (b.position || 99));
   const mainMenuVariant = "icon_text";
   // Detect which top-level menu should be auto-expanded in drawer (matches current route against leaves)
-  const activeMenuId = findActiveMenuId(sortedMenuConfigs, routes);
+  const activeMenuId = findActiveMenuId(sortedMenuConfigs, routes, modulesManager);
 
   // Process each menu config into a MainMenuContribution component
   const menuComponents = sortedMenuConfigs
     .filter((m) => m.text !== undefined)
     .map((config) => {
       const rawEntries = config.entries || config.submenus || [];
-      const filteredEntries = prepareMenuEntries(rights, intl, rawEntries, routes);
+      const filteredEntries = prepareMenuEntries(rights, intl, rawEntries, routes, modulesManager);
 
       // Skip empty menus
       if (!filteredEntries.length) return null;
@@ -71,11 +74,12 @@ function getMenus(modulesManager, key, rights, menuVariant, history, intl) {
   return menuComponents;
 }
 
-const findActiveMenuId = (menuConfigs, routes = null) => {
+const findActiveMenuId = (menuConfigs, routes = null, modulesManager = null) => {
   if (!Array.isArray(menuConfigs)) return null;
   for (const menuConfig of menuConfigs) {
     const rawLeaves = flattenMenuLeaves(
       ensureArray(menuConfig.entries).concat(ensureArray(menuConfig.submenus)),
+      modulesManager,
     );
     if (rawLeaves.some((leaf) => menuEntryMatchesLocationPath(leaf, routes))) {
       return menuConfig.id;

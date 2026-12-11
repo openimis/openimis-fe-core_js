@@ -27,9 +27,12 @@ import {
   isUnauthenticatedRoute,
   menuEntryMatchesLocationPath,
   parseLocalizedNumber,
+  prepareAppBarIcons,
   prepareForComparison,
   prepareMenuEntries,
   redirectToLogin,
+  resolveMenuVariant,
+  shouldShowLanguageQuickPicker,
   handleBootLogout,
   onLogout,
   redirectToSamlLogout,
@@ -168,6 +171,321 @@ describe("prepareMenuEntries", () => {
     expect(prepareMenuEntries([], intl, [{ id: "a", route: "/insurees", icon: "People" }], {})[0].route).toBe(
       "/insurees",
     );
+  });
+
+  // Feature 37855: entries may be a function of modulesManager so a module can
+  // make them conditional on config (hide flag).
+  describe("function entries", () => {
+    const modulesManager = { getConf: () => false };
+    const entriesFor = (modulesManager) => [{ id: "payments", route: "payments", icon: "People" }];
+
+    it("resolves entries provided as a function of modulesManager", () => {
+      const prepared = prepareMenuEntries([], intl, [entriesFor], {}, modulesManager);
+
+      expect(prepared.map((e) => e.id)).toEqual(["payments"]);
+      expect(prepared.map((e) => e.route)).toEqual(["/payments"]);
+    });
+
+    it("warns and drops function entries when no modulesManager is provided", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      expect(prepareMenuEntries([], intl, [entriesFor], {})).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("modulesManager"));
+    });
+
+    it("keeps the entries a function returns alongside plain entries", () => {
+      const entries = [entriesFor, { id: "other", route: "other", icon: "People" }];
+
+      expect(prepareMenuEntries([], intl, entries, {}, modulesManager).map((e) => e.id)).toEqual(["payments", "other"]);
+    });
+
+    it("resolves function entries nested in a group", () => {
+      const entries = [{ id: "g", type: "group", text: "group", entries: [entriesFor] }];
+
+      const [group] = prepareMenuEntries([], intl, entries, {}, modulesManager);
+
+      expect(group.entries.map((e) => e.id)).toEqual(["payments"]);
+    });
+  });
+
+  describe("hide flag", () => {
+    const modulesManager = { getConf: () => false };
+
+    it("skips entries flagged with hide", () => {
+      const entries = [
+        { id: "visible", route: "visible", icon: "People" },
+        { id: "hidden", route: "hidden", icon: "People", hide: true },
+      ];
+
+      expect(prepareMenuEntries([], intl, entries, {}).map((e) => e.id)).toEqual(["visible"]);
+    });
+
+    it("drops a group whose children are all hidden", () => {
+      const entries = [
+        {
+          id: "g",
+          type: "group",
+          text: "group",
+          entries: [{ id: "child", route: "child", icon: "People", hide: true }],
+        },
+        { id: "leaf", route: "leaf", icon: "People" },
+      ];
+
+      expect(prepareMenuEntries([], intl, entries, {}).map((e) => e.id)).toEqual(["leaf"]);
+    });
+
+    it("hides an entry when the invoice payment mode config is enabled", () => {
+      const entries = (modulesManager) => [
+        {
+          id: "contributions",
+          route: "contributions",
+          icon: "People",
+          hide: modulesManager.getConf("fe-policy", "enableInvoicePaymentMode", false),
+        },
+      ];
+      const enabled = { getConf: (module, key, defaultValue) => !defaultValue };
+
+      expect(prepareMenuEntries([], intl, [entries], {}, enabled)).toEqual([]);
+      expect(prepareMenuEntries([], intl, [entries], {}, modulesManager).map((e) => e.id)).toEqual(["contributions"]);
+    });
+  });
+
+  describe("nested groups", () => {
+    it("keeps groups nested at any depth and prepares their children", () => {
+      const entries = [
+        {
+          id: "legal",
+          type: "group",
+          text: "Legal and Finance",
+          entries: [
+            {
+              id: "ledger",
+              type: "group",
+              text: "Ledger",
+              entries: [{ id: "ledger.entries", route: "ledger/entries", icon: "People" }],
+            },
+          ],
+        },
+      ];
+
+      const [parent] = prepareMenuEntries([], intl, entries, {});
+
+      expect(parent.type).toBe("group");
+      expect(parent.entries).toHaveLength(1);
+      expect(parent.entries[0].type).toBe("group");
+      expect(parent.entries[0].entries.map((e) => e.route)).toEqual(["/ledger/entries"]);
+    });
+
+    it("accepts the `children` alias and normalises it to `entries`", () => {
+      const entries = [
+        { id: "g", type: "group", text: "G", children: [{ id: "leaf", route: "leaf", icon: "People" }] },
+      ];
+
+      const [group] = prepareMenuEntries([], intl, entries, {});
+
+      expect(group.children).toBeUndefined();
+      expect(group.entries.map((e) => e.id)).toEqual(["leaf"]);
+    });
+
+    it("treats a function-valued entries as a group even without an explicit type", () => {
+      const entries = [{ id: "g", text: "G", entries: () => [{ id: "leaf", route: "leaf", icon: "People" }] }];
+
+      const [group] = prepareMenuEntries([], intl, entries, {}, { getConf: () => false });
+
+      expect(group.type).toBe("group");
+      expect(group.entries.map((e) => e.id)).toEqual(["leaf"]);
+    });
+
+    it("applies function entries and the hide flag inside nested groups", () => {
+      const modulesManager = { getConf: () => false };
+      const entries = [
+        {
+          id: "legal",
+          type: "group",
+          text: "Legal and Finance",
+          entries: [
+            {
+              id: "ledger",
+              type: "group",
+              text: "Ledger",
+              entries: () => [
+                { id: "ledger.entries", route: "ledger/entries", icon: "People" },
+                { id: "ledger.hidden", route: "ledger/hidden", icon: "People", hide: true },
+              ],
+            },
+          ],
+        },
+      ];
+
+      const [parent] = prepareMenuEntries([], intl, entries, {}, modulesManager);
+
+      expect(parent.entries[0].entries.map((e) => e.id)).toEqual(["ledger.entries"]);
+    });
+  });
+});
+
+describe("prepareAppBarIcons", () => {
+  const routes = { "insuree.route": { path: "insurees", rights: ["101"], icon: "People" } };
+
+  // Feature 37855: like the main menu, app-bar entries may be a function of
+  // modulesManager and may carry the hide flag.
+  describe("function entries and hide flag", () => {
+    const modulesManager = { getConf: () => false };
+    const entriesFor = () => [{ id: "a", route: "profile", icon: "People" }];
+
+    it("resolves top-level and dropdown entries provided as a function of modulesManager", () => {
+      const entries = [entriesFor, { id: "menu", icon: "AccountCircle", text: "core.account", entries: [entriesFor] }];
+
+      const result = prepareAppBarIcons([], intl, entries, {}, modulesManager);
+
+      expect(result.map((e) => e.id)).toEqual(["a", undefined]);
+      expect(result[1].entries.map((e) => e.id)).toEqual(["a"]);
+    });
+
+    it("warns and drops function entries when no modulesManager is provided", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      expect(prepareAppBarIcons([], intl, [entriesFor], {})).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("modulesManager"));
+    });
+
+    it("skips entries flagged with hide, and a dropdown whose children are all hidden", () => {
+      const entries = [
+        { id: "visible", route: "visible", icon: "People" },
+        { id: "hidden", route: "hidden", icon: "People", hide: true },
+        { id: "menu", icon: "AccountCircle", text: "core.account", entries: [{ id: "c", route: "c", hide: true }] },
+      ];
+
+      expect(prepareAppBarIcons([], intl, entries, {}).map((e) => e.id)).toEqual(["visible"]);
+    });
+  });
+
+  it("keeps a leaf link the user has a matching right for and drops one they don't", () => {
+    const entries = [
+      { id: "a", route: "allowed", rights: ["101"], icon: "People" },
+      { id: "b", route: "denied", rights: ["999"], icon: "People" },
+    ];
+
+    const result = prepareAppBarIcons(["101"], intl, entries, routes);
+
+    expect(result.map((e) => e.id)).toEqual(["a"]);
+    expect(result[0].type).toBe("link");
+  });
+
+  it("resolves a leaf link's route, rights and icon from the route table when only an id is given", () => {
+    expect(prepareAppBarIcons(["101"], intl, [{ id: "insuree.route" }], routes)[0].route).toBe("/insurees");
+    // route-table rights still gate the entry
+    expect(prepareAppBarIcons(["999"], intl, [{ id: "insuree.route" }], routes)).toEqual([]);
+  });
+
+  it("prefixes a leaf link route with a slash and resolves its text and icon", () => {
+    const [entry] = prepareAppBarIcons(
+      [],
+      intl,
+      [{ id: "a", route: "profile", icon: "AccountCircle", text: "core.profile" }],
+      {},
+    );
+
+    expect(entry.route).toBe("/profile");
+    expect(entry.icon).toBeDefined();
+    expect(entry.text).toContain("core.profile");
+  });
+
+  it("passes divider, label and language kind-items through", () => {
+    const entries = [
+      { position: 1, type: "divider" },
+      { position: 2, type: "label", text: "core.section" },
+      { position: 3, type: "language", text: "core.LanguagePicker.label" },
+    ];
+
+    const result = prepareAppBarIcons([], intl, entries, {});
+
+    expect(result.map((e) => e.type)).toEqual(["divider", "label", "language"]);
+    expect(result[1].text).toBeDefined();
+  });
+
+  it("builds a dropdown from nested entries and filters its children by rights", () => {
+    const entries = [
+      {
+        id: "menu",
+        icon: "AccountCircle",
+        text: "core.account",
+        entries: [
+          { id: "a", route: "allowed", rights: ["101"], icon: "People" },
+          { id: "b", route: "denied", rights: ["999"], icon: "People" },
+        ],
+      },
+    ];
+
+    const [dropdown] = prepareAppBarIcons(["101"], intl, entries, {});
+
+    expect(dropdown.type).toBe("menu");
+    expect(dropdown.entries.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("drops a dropdown whose children are all filtered out", () => {
+    const entries = [
+      { id: "menu", icon: "AccountCircle", text: "core.account", entries: [{ id: "b", route: "x", rights: ["999"] }] },
+    ];
+
+    expect(prepareAppBarIcons(["101"], intl, entries, {})).toEqual([]);
+  });
+
+  it("hides a dropdown when the user lacks the dropdown's own rights", () => {
+    const entries = [
+      {
+        id: "menu",
+        rights: ["999"],
+        icon: "AccountCircle",
+        text: "core.account",
+        entries: [{ id: "a", route: "public", icon: "People" }],
+      },
+    ];
+
+    expect(prepareAppBarIcons(["101"], intl, entries, {})).toEqual([]);
+    expect(prepareAppBarIcons(["999"], intl, entries, {})).toHaveLength(1);
+  });
+
+  it("sorts by position, defaulting a missing position to 99", () => {
+    const entries = [
+      { id: "last", route: "c", position: 100, icon: "People" },
+      { id: "unpositioned", route: "b", icon: "People" },
+      { id: "first", route: "a", position: 1, icon: "People" },
+    ];
+
+    expect(prepareAppBarIcons([], intl, entries, {}).map((e) => e.id)).toEqual(["first", "unpositioned", "last"]);
+  });
+});
+
+describe("shouldShowLanguageQuickPicker", () => {
+  const dropdownWithLanguage = [{ type: "menu", entries: [{ type: "link" }, { type: "language" }] }];
+
+  it('hides the picker under "auto" when a dropdown already offers language', () => {
+    expect(shouldShowLanguageQuickPicker("auto", dropdownWithLanguage)).toBe(false);
+  });
+
+  it('keeps the picker under "auto" when no entry offers language', () => {
+    expect(shouldShowLanguageQuickPicker("auto", [{ type: "menu", entries: [{ type: "link" }] }])).toBe(true);
+    expect(shouldShowLanguageQuickPicker("auto", [{ type: "link" }])).toBe(true);
+    expect(shouldShowLanguageQuickPicker("auto", [])).toBe(true);
+  });
+
+  it('honours a top-level language entry under "auto"', () => {
+    expect(shouldShowLanguageQuickPicker("auto", [{ type: "language" }])).toBe(false);
+  });
+
+  it("lets true force the picker on even alongside a language dropdown", () => {
+    expect(shouldShowLanguageQuickPicker(true, dropdownWithLanguage)).toBe(true);
+  });
+
+  it("lets false force the picker off even with nothing else offering language", () => {
+    expect(shouldShowLanguageQuickPicker(false, [])).toBe(false);
+  });
+
+  it("treats an unknown setting as auto and tolerates missing entries", () => {
+    expect(shouldShowLanguageQuickPicker("nonsense", dropdownWithLanguage)).toBe(false);
+    expect(shouldShowLanguageQuickPicker(undefined)).toBe(true);
+    expect(shouldShowLanguageQuickPicker("auto", [null, undefined])).toBe(true);
   });
 });
 
@@ -319,6 +637,38 @@ describe("parseLocalizedNumber", () => {
   });
 });
 
+describe("resolveMenuVariant", () => {
+  it("defaults to the AppBar menu", () => {
+    expect(resolveMenuVariant(undefined)).toBe("appbar");
+    expect(resolveMenuVariant(null)).toBe("appbar");
+  });
+
+  it("accepts either variant, case- and space-insensitively, plus the top/left aliases", () => {
+    expect(resolveMenuVariant("AppBar")).toBe("appbar");
+    expect(resolveMenuVariant(" Drawer ")).toBe("drawer");
+    expect(resolveMenuVariant("TOP")).toBe("appbar");
+    expect(resolveMenuVariant("left")).toBe("drawer");
+  });
+
+  it("warns and falls back on an unknown variant", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(resolveMenuVariant("sidebar")).toBe("appbar");
+
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("keeps the sidebar for a config that still sets the deprecated menuLeft", () => {
+    expect(resolveMenuVariant(undefined, true)).toBe("drawer");
+    expect(resolveMenuVariant("AppBar", true)).toBe("drawer");
+  });
+
+  it("lets an explicit variant other than the default outrank menuLeft", () => {
+    expect(resolveMenuVariant("Drawer", false)).toBe("drawer");
+  });
+});
+
 describe("menuEntryMatchesLocationPath", () => {
   it("matches an exact path", () => {
     at("/insurees");
@@ -448,6 +798,32 @@ describe("session and navigation helpers", () => {
 
       expect(settled).toBe(true);
     });
+
+    it("logs out before wiping storage, so the request keeps its stored csrf token", async () => {
+      const order = [];
+      clearLocalStorage.mockImplementation(() => order.push("clearLocalStorage"));
+      const dispatch = vi.fn(() => {
+        order.push("dispatch");
+        return Promise.resolve(true);
+      });
+
+      await onLogout(dispatch);
+
+      expect(order).toEqual(["dispatch", "clearLocalStorage"]);
+    });
+
+    it("wipes storage even when the logout request throws", async () => {
+      const dispatch = vi.fn().mockRejectedValue(new Error("offline"));
+
+      await expect(onLogout(dispatch)).rejects.toThrow("offline");
+
+      expect(clearLocalStorage).toHaveBeenCalled();
+    });
+
+    it("hands the server's confirmation back to the caller", async () => {
+      await expect(onLogout(vi.fn().mockResolvedValue(true))).resolves.toBe(true);
+      await expect(onLogout(vi.fn().mockResolvedValue(false))).resolves.toBe(false);
+    });
   });
 
   describe("redirectToSamlLogout", () => {
@@ -459,6 +835,14 @@ describe("session and navigation helpers", () => {
 
       expect(event.preventDefault).toHaveBeenCalled();
       expect(clearLocalStorage).toHaveBeenCalled();
+      expect(window.location.href).toBe(`https://openimis.test${BASE_API_URL}${SAML_LOGOUT_PATH}`);
+    });
+
+    it("also works without an event, as the logout route calls it", () => {
+      stubLocation({ origin: "https://openimis.test" });
+
+      expect(() => redirectToSamlLogout()).not.toThrow();
+
       expect(window.location.href).toBe(`https://openimis.test${BASE_API_URL}${SAML_LOGOUT_PATH}`);
     });
   });

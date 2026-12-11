@@ -34,18 +34,20 @@ const ActionMenu = ({ actions }) => {
                 anchorEl={anchorEl}
                 open={open}
                 onClose={handleClose}
-                PaperProps={{
-                    elevation: 0,
-                    sx: {
-                        border: "1px solid",
-                        borderColor: "divider",
-                        borderRadius: 1,
-                        boxShadow: "none",
+                slotProps={{
+                    paper: {
+                        elevation: 0,
+                        sx: {
+                            border: "1px solid",
+                            borderColor: "divider",
+                            borderRadius: 1,
+                            boxShadow: "none",
+                        },
                     },
                 }}
             >
-                {actions.map((action) => (
-                    <React.Fragment key={action.label}>
+                {actions.filter(Boolean).map((action, idx) => (
+                    <React.Fragment key={action.label ?? idx}>
                         {action.divider && <Divider />}
 
                         <Tooltip title={action.tooltip}>

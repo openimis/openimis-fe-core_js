@@ -1,5 +1,5 @@
-import React, { Component, Fragment } from "react";
-import { injectIntl } from "react-intl";
+import React, { Component, Fragment, useContext, useEffect } from "react";
+import { injectIntl, formatMessage } from "../../helpers/i18n";
 import { connect } from "react-redux";
 import { bindActionCreators } from "redux";
 
@@ -14,6 +14,7 @@ import {
   Paper,
   Typography,
   Box,
+  MenuList,
 } from "@mui/material";
 import { styled, alpha } from "@mui/material/styles";
 import GetIconComponent from "../../helpers/icons";
@@ -21,13 +22,14 @@ import GetIconComponent from "../../helpers/icons";
 const MoreHoriz = GetIconComponent("MoreHoriz");
 
 import { cacheFilters, resetCacheFilters, saveCurrentPaginationPage } from "../../actions";
+import { isRowMutationPending, mutationStatus, MUTATION_SUCCESS } from "../../helpers/mutations";
 import { DEFAULT, ENTER_KEY, ROWS_PER_PAGE_OPTIONS } from "../../constants";
 import { formatSorter, sort } from "../../helpers/api";
-import { formatMessage } from "../../helpers/i18n";
 import withModulesManager from "../../helpers/modules";
 import Contributions from "./Contributions";
 import FormattedMessage from "./FormattedMessage";
 import ProgressOrError from "./ProgressOrError";
+import { ToastContext } from "../../helpers/ToastContext";
 import SearcherExport from "./SearcherExport";
 import SearcherPane from "./SearcherPane";
 import Table from "./Table";
@@ -70,8 +72,8 @@ const StyledSearcher = styled("div")(({ theme }) => ({
     padding: theme.spacing(0.5, 1),
     border: "none",
     flexGrow: 1,
-    flexShrink: 0,
-    minWidth: "auto",
+    flexShrink: 1,
+    minWidth: 0,
     color: "inherit",
     display: "flex",
     alignItems: "center",
@@ -150,7 +152,11 @@ class SelectionMenu extends Component {
     this.setState({ anchorEl: null }, (e) => this.props.triggerAction(a));
   };
   renderButtons = (entries, contributionKey) => (
-    <Box display="flex" alignItems="center">
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center"
+      }}>
       {entries.map((i, idx) => (
         <Box key={`selectionsButtons-${idx}`} className="paperHeaderAction">
           <Button color="inherit" onClick={(e) => this.action(i.action)}>
@@ -158,42 +164,50 @@ class SelectionMenu extends Component {
           </Button>
         </Box>
       ))}
-      {this.props.exportable && (
-        <SearcherExport
-          selection={this.props.selection}
-          selectWithCheckbox={this.props.selectWithCheckbox}
-          filters={this.props.filters}
-          exportFetch={this.props.exportFetch}
-          additionalExportFields={this.props.additionalExportFields}
-          exportFields={this.props.exportFields}
-          exportFieldsColumns={this.props.exportFieldsColumns}
-          chooseExportableColumns={this.props.chooseExportableColumns}
-          label={this.props.exportFieldLabel}
-          chooseFileFormat={this.props.chooseFileFormat}
-          exportFileFormats={this.props.exportFileFormats}
-          exportFileFormat={this.props.exportFileFormat}
-          setExportFileFormat={this.props.setExportFileFormat}
-          downloadWithIconButton={this.props.downloadWithIconButton}
-          displayClearAllColsButton={this.props.displayClearAllColsButton}
-        />
-      )}
-      {!!contributionKey && (
-        <Contributions
-          actionHandler={this.action}
-          refetch={this.props.refetch}
-          clearSelected={this.props.clearSelected}
-          withSelection={this.props.withSelection}
-          selection={this.props.selection}
-          contributionKey={contributionKey}
-          downloadWithIconButton={this.props.downloadWithIconButton}
-        />
-      )}
+      {/* Export and contributed actions are menu items: MUI 9's MenuItem needs a menu
+          around it, so the row is a horizontal MenuList, laid out like the Box it was. */}
+      <MenuList disablePadding sx={{ display: "flex", alignItems: "center" }}>
+        {this.props.exportable && (
+          <SearcherExport
+            selection={this.props.selection}
+            selectWithCheckbox={this.props.selectWithCheckbox}
+            filters={this.props.filters}
+            exportFetch={this.props.exportFetch}
+            additionalExportFields={this.props.additionalExportFields}
+            exportFields={this.props.exportFields}
+            exportFieldsColumns={this.props.exportFieldsColumns}
+            chooseExportableColumns={this.props.chooseExportableColumns}
+            label={this.props.exportFieldLabel}
+            chooseFileFormat={this.props.chooseFileFormat}
+            exportFileFormats={this.props.exportFileFormats}
+            exportFileFormat={this.props.exportFileFormat}
+            setExportFileFormat={this.props.setExportFileFormat}
+            downloadWithIconButton={this.props.downloadWithIconButton}
+            displayClearAllColsButton={this.props.displayClearAllColsButton}
+          />
+        )}
+        {!!contributionKey && (
+          <Contributions
+            actionHandler={this.action}
+            refetch={this.props.refetch}
+            clearSelected={this.props.clearSelected}
+            withSelection={this.props.withSelection}
+            selection={this.props.selection}
+            contributionKey={contributionKey}
+            downloadWithIconButton={this.props.downloadWithIconButton}
+          />
+        )}
+      </MenuList>
     </Box>
   );
 
   renderMenu = (entries, contributionKey) => {
     return (
-      <Box display="flex" alignItems="center">
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center"
+        }}>
         <Box className="paperHeaderAction">
           <IconButton onClick={this.openMenu}>
             <MoreHoriz />
@@ -279,7 +293,23 @@ class SelectionMenu extends Component {
 
 const StyledSelectionMenu = injectIntl(withModulesManager(SelectionMenu));
 
+// A GraphQL error often arrives alongside perfectly usable rows: a field the user may
+// not read is nulled on the rows concerned and reported in `errors`, while every other
+// row comes back intact. Raising it as a toast keeps those rows on screen.
+const ErrorToast = ({ error }) => {
+  const toast = useContext(ToastContext);
+  const detail = error?.detail || error?.message;
+  useEffect(() => {
+    if (detail) {
+      toast?.showError(detail);
+    }
+  }, [detail, toast]);
+  return null;
+};
+
 class Searcher extends Component {
+  // User preference first, then the Searcher's own prop, then the system-wide
+  // `fe-core.defaultRowsPerPage` configuration.
   resolveInitialPageSize = (props = this.props) => {
     const userDefaultRowsPerPage = props?.user?.i_user?.default_rows_per_page;
     if (ROWS_PER_PAGE_OPTIONS.includes(userDefaultRowsPerPage)) {
@@ -288,7 +318,12 @@ class Searcher extends Component {
     if (ROWS_PER_PAGE_OPTIONS.includes(props.defaultPageSize)) {
       return props.defaultPageSize;
     }
-    return 10;
+    const configuredRowsPerPage = props.modulesManager.getConf(
+      "fe-core",
+      "defaultRowsPerPage",
+      DEFAULT.ROWS_PER_PAGE,
+    );
+    return ROWS_PER_PAGE_OPTIONS.includes(configuredRowsPerPage) ? configuredRowsPerPage : DEFAULT.ROWS_PER_PAGE;
   };
 
   state = {
@@ -309,6 +344,46 @@ class Searcher extends Component {
     this.fetchEnabled = props.modulesManager.getConf("fe-core", "shouldFetchInitially", true);
     this.searchOnResetFilters = props.modulesManager.getConf("fe-core", "shouldSearchOnResetFilters", true);
   }
+  // A row carries the clientMutationId of the mutation that is changing it, and
+  // the journal holds that mutation's status: that pair is the whole link. While
+  // it is pending the row shows as locked; when it reaches SUCCESS the current
+  // page is re-read, which is what makes a deleted row disappear and an updated
+  // one refresh. On ERROR the row simply stops being pending.
+  //
+  // Only rows already loaded here are considered: nothing is fetched to
+  // materialise a row, and a searcher that is not mounted does nothing at all.
+  //
+  // A mutation the backend ran inline is journalled with its final status (the
+  // module journalizes the response) and never shows as RECEIVED: any status
+  // before SUCCESS counts, an unknown one included.
+  componentDidUpdate(prevProps) {
+    if (prevProps.mutations === this.props.mutations) return;
+    const landed = (this.props.items ?? []).some((item) => {
+      const id = item?.clientMutationId;
+      if (!id) return false;
+      return (
+        mutationStatus(prevProps.mutations, id) !== MUTATION_SUCCESS &&
+        mutationStatus(this.props.mutations, id) === MUTATION_SUCCESS
+      );
+    });
+    // Re-read the page in place rather than applyFilters(), which would reset
+    // pagination and throw the user back to the first page after a delete.
+    if (landed) this.requestFetch(this.filtersToQueryParams());
+  }
+
+  // Incremented for every fetch this searcher asks for. Passed as the second
+  // argument to the `fetch` prop so a module can tell "the user asked again"
+  // from "the variables changed": useGraphqlQuery dedupes on deep-equal
+  // variables, which silently turns a Search on unedited filters - or a plain
+  // refresh - into nothing at all. A module driving its query through Redux
+  // dispatches on every call already and can ignore it.
+  fetchToken = 0;
+
+  requestFetch = (filters) => {
+    this.fetchToken += 1;
+    return this.props.fetch(filters, this.fetchToken);
+  };
+
   componentDidMount() {
     document.addEventListener("keypress", this.handleEnter);
     const cacheKey = this._getCacheKey();
@@ -376,15 +451,19 @@ class Searcher extends Component {
   };
 
   onChangeFilters = (fltrs) => {
-    let filters = { ...this.state.filters };
-    fltrs.forEach((filter) => {
-      if (filter.value === null) {
-        delete filters[filter.id];
-      } else {
-        filters[filter.id] = { value: filter.value, filter: filter.filter };
-      }
+    // Updater form: several calls batched in one event must each start from the
+    // previous call's filters, not from the same stale this.state.
+    this.setState((state) => {
+      const filters = { ...state.filters };
+      fltrs.forEach((filter) => {
+        if (filter.value === null) {
+          delete filters[filter.id];
+        } else {
+          filters[filter.id] = { value: filter.value, filter: filter.filter };
+        }
+      });
+      return { filters };
     });
-    this.setState({ filters });
   };
 
   _notifyFiltersApplied = () => {
@@ -398,9 +477,9 @@ class Searcher extends Component {
     if (!!this.props.cacheFiltersKey) {
       const cacheKey = this._getCacheKey();
       this.props.cacheFilters(cacheKey, this.state.filters);
-      this.props.fetch(filters);
+      this.requestFetch(filters);
     } else {
-      this.props.fetch(filters);
+      this.requestFetch(filters);
     }
 
     this._notifyFiltersApplied();
@@ -419,17 +498,18 @@ class Searcher extends Component {
   };
 
   deleteFilter = (filter) => {
-    let fltrs = this.state.filters;
-    delete fltrs[filter];
-    this.setState(
-      {
-        filters: fltrs,
+    this.setState((state) => {
+      // Work on a copy: state.filters is the object cached in core.filtersCache,
+      // which must not be written in place.
+      const filters = { ...state.filters };
+      delete filters[filter];
+      return {
+        filters,
         page: 0,
         afterCursor: null,
         beforeCursor: null,
-      },
-      this._cacheAndApply,
-    );
+      };
+    }, this._cacheAndApply);
   };
 
   clearSelected = (e) => {
@@ -437,7 +517,7 @@ class Searcher extends Component {
   };
 
   selectAll = (e) => {
-    this.setState({ selectAll: this.state.selectAll + 1 });
+    this.setState((state) => ({ selectAll: state.selectAll + 1 }));
   };
 
   onChangeSelection = (selection) => {
@@ -452,7 +532,7 @@ class Searcher extends Component {
         afterCursor: null,
         beforeCursor: null,
       },
-      (e) => this.props.fetch(this.filtersToQueryParams()),
+      (e) => this.requestFetch(this.filtersToQueryParams()),
     );
   };
 
@@ -464,7 +544,7 @@ class Searcher extends Component {
           beforeCursor: null,
           afterCursor: props.itemsPageInfo.endCursor,
         }),
-        (e) => this.props.fetch(this.filtersToQueryParams()),
+        (e) => this.requestFetch(this.filtersToQueryParams()),
       );
     } else if (nbr < this.state.page) {
       this.setState(
@@ -473,7 +553,7 @@ class Searcher extends Component {
           beforeCursor: props.itemsPageInfo.startCursor,
           afterCursor: null,
         }),
-        (e) => this.props.fetch(this.filtersToQueryParams()),
+        (e) => this.requestFetch(this.filtersToQueryParams()),
       );
     }
   };
@@ -506,7 +586,7 @@ class Searcher extends Component {
               () =>
                 this.setState(
                   (state, props) => ({ orderBy: sort(state.orderBy, s[0], s[1]) }),
-                  (e) => this.props.fetch(this.filtersToQueryParams()),
+                  (e) => this.requestFetch(this.filtersToQueryParams()),
                 ),
               () => formatSorter(this.state.orderBy, s[0], s[1]),
             ]
@@ -531,7 +611,9 @@ class Searcher extends Component {
               color="primary"
               className="actionButton"
             >
-              <Typography variant="body2">{action.label}</Typography>
+              <Typography variant="body2" sx={{
+                color: "inherit"
+              }}>{action.label}</Typography>
             </Button>
           </Grid>
         ),
@@ -572,6 +654,8 @@ class Searcher extends Component {
       fetchedItems,
       errorItems,
       itemFormatters,
+      detailRowFormatter = null,
+      onRowClick = null,
       onDoubleClick,
       actions,
       processing = false,
@@ -643,17 +727,28 @@ class Searcher extends Component {
         {!!contributionKey && <Contributions contributionKey={contributionKey} />}
         <Paper className="paper">
           {enableActionButtons && searcherActionsPosition !== "header-right" && (
-            <Grid container justifyContent="flex-end" className="searcherActions">
+            <Grid container className="searcherActions" sx={{
+              justifyContent: "flex-end"
+            }}>
               {this.renderSearcherActions()}
             </Grid>
           )}
           <Box className="tableContainer">
-            {errorItems ? (
+            {errorItems && !items?.length ? (
               <ProgressOrError error={errorItems} />
             ) : (
               <Fragment>
-                <Grid container alignItems="center" className="paperHeader" wrap="nowrap">
-                  <Grid size={GRID_RESPONSIVE_FULL} className="paperHeaderTitle" display="flex" alignItems="center">
+                {!!errorItems && <ErrorToast error={errorItems} />}
+                <Grid container className="paperHeader" wrap="nowrap" sx={{
+                  alignItems: "center"
+                }}>
+                  <Grid
+                    size={GRID_RESPONSIVE_FULL}
+                    className="paperHeaderTitle"
+                    sx={{
+                      display: "flex",
+                      alignItems: "center"
+                    }}>
                     <div className="infoSection">
                       {infoButtonContent && <InfoButton content={infoButtonContent} />}
                       <Typography variant="inherit" noWrap>
@@ -661,16 +756,27 @@ class Searcher extends Component {
                       </Typography>
                     </div>
                   </Grid>
-                  <Grid display="flex" alignItems="center" justifyContent="flex-end">
-                    <Box className="paperHeaderMessage" px={1}>
+                  <Grid
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "flex-end",
+                      flexShrink: 0
+                    }}>
+                    <Box className="paperHeaderMessage" sx={{
+                      px: 1
+                    }}>
                       <SelectionPane
                         module={module}
                         selectionMessage={selectionMessage}
                         selection={this.state.selection}
                       />
                     </Box>
+                    {fetchedItems && searcherActionsPosition === "header-right" && this.renderSearcherActions()}
                     {fetchedItems && (
-                      <Box className="paperHeaderAction" px={1}>
+                      <Box className="paperHeaderAction" sx={{
+                        px: 1
+                      }}>
                         <StyledSelectionMenu
                           selectWithCheckbox={selectWithCheckbox}
                           refetch={this.applyFilters}
@@ -715,7 +821,9 @@ class Searcher extends Component {
                     headerActions={this.headerActions(this.state.filters)}
                     aligns={!!aligns && aligns()}
                     itemFormatters={itemFormatters(this.state.filters)}
-                    rowLocked={(i) => rowLocked(this.state.selection, i)}
+                    detailRowFormatter={detailRowFormatter}
+                    onRowClick={onRowClick}
+                    rowLocked={(i) => rowLocked(this.state.selection, i) || isRowMutationPending(this.props.mutations, i)}
                     rowHighlighted={(i) => rowHighlighted(this.state.selection, i)}
                     rowHighlightedAlt={(i) => rowHighlightedAlt(this.state.selection, i)}
                     rowSecondaryHighlighted={(i) => rowSecondaryHighlighted(i)}
@@ -755,6 +863,7 @@ const mapStateToProps = (state) => ({
   beforeCursor: state.core?.savedPagination?.beforeCursor,
   // This is not used directly, but is needed for Searcher component to be rerendered on change of calendar type
   isSecondaryCalendarEnabled: state.core.isSecondaryCalendarEnabled ?? false,
+  mutations: state.core?.mutations ?? [],
 });
 
 const mapDispatchToProps = (dispatch) => {

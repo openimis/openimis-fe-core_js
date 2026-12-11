@@ -1,11 +1,11 @@
 import React, { Component } from "react";
 import clsx from "clsx";
-import { injectIntl } from "react-intl";
+import { injectIntl, formatMessage, formatMessageWithValues } from "../../helpers/i18n";
 import _ from "lodash";
 import { connect } from "react-redux";
 import GetIconComponent from "../../helpers/icons";
 
-const DeleteIcon = GetIconComponent("Delete")
+const DeleteIcon = GetIconComponent("Delete");
 import { styled } from "@mui/material/styles";
 import {
   Typography,
@@ -26,7 +26,7 @@ import {
 import FormattedMessage from "./FormattedMessage";
 import ProgressOrError from "./ProgressOrError";
 import withModulesManager from "../../helpers/modules";
-import { formatMessage, formatMessageWithValues } from "../../helpers/i18n";
+import { DEFAULT } from "../../constants";
 import { saveCurrentUserDefaultRowsPerPage } from "../../actions";
 
 const StyledTable = styled("div")(({ theme }) => ({
@@ -96,7 +96,6 @@ class Table extends Component {
   state = {
     selection: {},
     isRowsPerPageLocked: false,
-    ordinalNumberFrom: null,
   };
 
   _atom = (a) =>
@@ -140,9 +139,18 @@ class Table extends Component {
     }
   }
 
+  // The one place the effective page size is decided. `pageSize` is the controlled
+  // value, so it wins whenever the caller passes one; without it, fall back the same
+  // way Searcher.resolveInitialPageSize does - the user's own preference, then the
+  // system-wide `fe-core.defaultRowsPerPage` - rather than to the first entry of
+  // whatever options list this table happens to show.
   getCurrentRowsPerPage = () => {
-    const { pageSize, rowsPerPageOptions = [10, 20, 50] } = this.props;
-    return Number(pageSize || rowsPerPageOptions[0]);
+    const { pageSize, rowsPerPageOptions = [10, 20, 50], modulesManager, user } = this.props;
+    if (pageSize) return Number(pageSize);
+    const userDefault = Number(user?.i_user?.default_rows_per_page);
+    if (rowsPerPageOptions.includes(userDefault)) return userDefault;
+    const configured = Number(modulesManager.getConf("fe-core", "defaultRowsPerPage", DEFAULT.ROWS_PER_PAGE));
+    return rowsPerPageOptions.includes(configured) ? configured : rowsPerPageOptions[0];
   };
 
   onToggleRowsPerPageLock = async (e) => {
@@ -176,10 +184,11 @@ class Table extends Component {
       } else {
         s = { [id]: i };
       }
-      this.setState(
-        { selection: s },
-        (e) => !!this.props.onChangeSelection && this.props.onChangeSelection(Object.values(this.state.selection)),
-      );
+      this.setState({ selection: s });
+      // Called from the event, not from a setState callback: React then commits the caller's
+      // update together with this one. From the callback, it is a nested update of the
+      // commit, and React 19 throws after 50 of them when boxes are checked in one burst.
+      this.props.onChangeSelection?.(Object.values(s));
     }
   };
 
@@ -195,14 +204,19 @@ class Table extends Component {
       newSelection = this._atom(items);
     }
 
-    this.setState({ selection: newSelection }, () => {
-      onChangeSelection?.(Object.values(this.state.selection));
-    });
+    this.setState({ selection: newSelection });
+    onChangeSelection?.(Object.values(newSelection));
   };
 
   headerAction = (a) => (
-    <Box flexGrow={1}>
-      <Box display="flex" justifyContent="flex-end">
+    <Box sx={{
+      flexGrow: 1
+    }}>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "flex-end"
+        }}>
         {a()}
       </Box>
     </Box>
@@ -212,8 +226,7 @@ class Table extends Component {
     let currentIndex;
     if (isPaginationEnabled) {
       const page = this.props.page || 0;
-      const pageSize = this.props.pageSize || 10;
-      const ordinalNumberFrom = page * pageSize + 1;
+      const ordinalNumberFrom = page * this.getCurrentRowsPerPage() + 1;
       currentIndex = iidx + ordinalNumberFrom;
     } else {
       currentIndex = iidx + 1;
@@ -235,6 +248,8 @@ class Table extends Component {
       colSpans = [],
       items,
       itemFormatters,
+      detailRowFormatter = null,
+      onRowClick = null,
       rowHighlighted = null,
       rowHighlightedAlt = null,
       rowSecondaryHighlighted = null,
@@ -288,7 +303,7 @@ class Table extends Component {
       });
     }
 
-    const rowsPerPage = pageSize || rowsPerPageOptions[0];
+    const rowsPerPage = this.getCurrentRowsPerPage();
     const numSelected = Object.keys(this.state.selection || {}).length;
 
     if (showOrdinalNumber) {
@@ -297,15 +312,32 @@ class Table extends Component {
 
     return (
       <StyledTable>
-        <Box position="relative" overflow="auto">
+        <Box
+          sx={{
+            position: "relative",
+            overflow: "auto"
+          }}>
           {header && (
-            <Grid container alignItems="center" justifyContent="space-between" className="tableTitle">
+            <Grid
+              container
+              className="tableTitle"
+              sx={{
+                alignItems: "center",
+                justifyContent: "space-between"
+              }}>
               {extendHeader ? (
                 <>
                   <Grid size={6}>
                     <Typography variant="h6">{header}</Typography>
                   </Grid>
-                  <Grid container direction="row" alignItems="center" justifyContent="space-between" size={6}>
+                  <Grid
+                    container
+                    direction="row"
+                    size={6}
+                    sx={{
+                      alignItems: "center",
+                      justifyContent: "space-between"
+                    }}>
                     {extendHeader && extendHeader()}
                   </Grid>
                 </>
@@ -360,11 +392,12 @@ class Table extends Component {
                               cursor: headerActions.length > idx && !!headerActions[idx][0] ? "pointer" : "",
                             }}
                             onClick={headerActions.length > idx ? headerActions[idx][0] : null}
-                            display="flex"
                             className="tableHeader"
-                            alignItems="center"
-                            justifyContent={aligns.length > idx ? aligns[idx] : "left"}
-                          >
+                            sx={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: aligns.length > idx ? aligns[idx] : "left"
+                            }}>
                             <Box>
                               {typeof h === "function" ? (
                                 <Box>{h(this.state, this.props)}</Box>
@@ -384,52 +417,41 @@ class Table extends Component {
             <TableBody>
               {items &&
                 items.length > 0 &&
-                items.map((i, iidx) => (
-                  <TableRow
-                    key={iidx}
-                    selected={this.isSelected(i)}
-                    onClick={(e) => !selectWithCheckbox && this.select(i, e)}
-                    onContextMenu={onDoubleClick ? () => onDoubleClick(i, true) : undefined}
-                    onDoubleClick={onDoubleClick ? () => onDoubleClick(i) : undefined}
-                    className={clsx(
-                      "tableRow",
-                      !!rowLocked && rowLocked(i) ? "tableLockedRow" : null,
-                      !!rowHighlighted && rowHighlighted(i) ? "tableHighlightedRow" : null,
-                      !!rowHighlightedAlt && rowHighlightedAlt(i) ? "tableHighlightedAltRow" : null,
-                      !!rowSecondaryHighlighted && rowSecondaryHighlighted(i) ? "tableSecondaryHighlightedRow" : null,
-                      !!rowDisabled && rowDisabled(i) ? "tableDisabledRow" : null,
-                      !!onDoubleClick && "clickable",
-                    )}
-                  >
-                    {selectWithCheckbox && withSelection && (
-                      <TableCell padding="checkbox">
-                        <Checkbox checked={this.isSelected(i)} onChange={(e) => this.select(i, e)} color="primary" />
-                      </TableCell>
-                    )}
-                    {showOrdinalNumber && (
-                      <TableCell
+                items.map((i, iidx) => {
+                  const detail = detailRowFormatter && detailRowFormatter(i, iidx);
+                  return (
+                    <React.Fragment key={iidx}>
+                      <TableRow
+                        selected={this.isSelected(i)}
+                        onClick={(e) => {
+                          !selectWithCheckbox && this.select(i, e);
+                          onRowClick?.(i, e);
+                        }}
+                        onContextMenu={onDoubleClick ? () => onDoubleClick(i, true) : undefined}
+                        onDoubleClick={onDoubleClick ? () => onDoubleClick(i) : undefined}
                         className={clsx(
-                          !!rowLocked && rowLocked(i) ? "tableLockedCell" : null,
-                          !!rowHighlighted && rowHighlighted(i) ? "tableHighlightedCell" : null,
-                          !!rowHighlightedAlt && rowHighlightedAlt(i) ? "tableHighlightedAltCell" : null,
+                          "tableRow",
+                          !!rowLocked && rowLocked(i) ? "tableLockedRow" : null,
+                          !!rowHighlighted && rowHighlighted(i) ? "tableHighlightedRow" : null,
+                          !!rowHighlightedAlt && rowHighlightedAlt(i) ? "tableHighlightedAltRow" : null,
                           !!rowSecondaryHighlighted && rowSecondaryHighlighted(i)
-                            ? "tableSecondaryHighlightedCell"
+                            ? "tableSecondaryHighlightedRow"
                             : null,
-                          !!rowDisabled && rowDisabled(i) ? "tableDisabledCell" : null,
-                          aligns.length > 0 && aligns[0],
+                          !!rowDisabled && rowDisabled(i) ? "tableDisabledRow" : null,
+                          (!!onDoubleClick || !!onRowClick) && "clickable",
                         )}
-                        key={`v-${this.calculateOrdinalNumber(iidx, withPagination)}-0`}
                       >
-                        <span>{this.calculateOrdinalNumber(iidx, withPagination)}</span>
-                      </TableCell>
-                    )}
-                    {localItemFormatters &&
-                      localItemFormatters.map((f, fidx) => {
-                        if (colSpans.length > fidx && !colSpans[fidx]) return null;
-                        if (f === null) return null;
-                        return (
+                        {selectWithCheckbox && withSelection && (
+                          <TableCell padding="checkbox">
+                            <Checkbox
+                              checked={this.isSelected(i)}
+                              onChange={(e) => this.select(i, e)}
+                              color="primary"
+                            />
+                          </TableCell>
+                        )}
+                        {showOrdinalNumber && (
                           <TableCell
-                            colSpan={colSpans.length > fidx ? colSpans[fidx] : 1}
                             className={clsx(
                               !!rowLocked && rowLocked(i) ? "tableLockedCell" : null,
                               !!rowHighlighted && rowHighlighted(i) ? "tableHighlightedCell" : null,
@@ -438,16 +460,55 @@ class Table extends Component {
                                 ? "tableSecondaryHighlightedCell"
                                 : null,
                               !!rowDisabled && rowDisabled(i) ? "tableDisabledCell" : null,
-                              aligns.length > fidx && aligns[fidx],
+                              aligns.length > 0 && aligns[0],
                             )}
-                            key={`v-${iidx}-${fidx}`}
+                            key={`v-${this.calculateOrdinalNumber(iidx, withPagination)}-0`}
                           >
-                            {f(i, iidx)}
+                            <span>{this.calculateOrdinalNumber(iidx, withPagination)}</span>
                           </TableCell>
-                        );
-                      })}
-                  </TableRow>
-                ))}
+                        )}
+                        {localItemFormatters &&
+                          localItemFormatters.map((f, fidx) => {
+                            if (colSpans.length > fidx && !colSpans[fidx]) return null;
+                            // NOTE: The 'f' function can explicitly be set to null, enabling the option to omit
+                            // a column  and suppress its display under specific conditions.
+                            if (f === null) return null;
+                            return (
+                              <TableCell
+                                colSpan={colSpans.length > fidx ? colSpans[fidx] : 1}
+                                className={clsx(
+                                  !!rowLocked && rowLocked(i) ? "tableLockedCell" : null,
+                                  !!rowHighlighted && rowHighlighted(i) ? "tableHighlightedCell" : null,
+                                  !!rowHighlightedAlt && rowHighlightedAlt(i) ? "tableHighlightedAltCell" : null,
+                                  !!rowSecondaryHighlighted && rowSecondaryHighlighted(i)
+                                    ? "tableSecondaryHighlightedCell"
+                                    : null,
+                                  !!rowDisabled && rowDisabled(i) ? "tableDisabledCell" : null,
+                                  aligns.length > fidx && aligns[fidx],
+                                )}
+                                key={`v-${iidx}-${fidx}`}
+                              >
+                                {f(i, iidx)}
+                              </TableCell>
+                            );
+                          })}
+                      </TableRow>
+                      {!!detail && (
+                        <TableRow>
+                          <TableCell
+                            colSpan={
+                              localItemFormatters.length +
+                              (selectWithCheckbox && withSelection ? 1 : 0) +
+                              (showOrdinalNumber ? 1 : 0)
+                            }
+                          >
+                            {detail}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
             </TableBody>
             {!!withPagination && !!count && (
               <TableFooter className="tableFooter">
@@ -464,19 +525,20 @@ class Table extends Component {
                         className="pager"
                         component="div"
                         labelRowsPerPage={formatMessage(intl, "core", "rowsPerPage")}
-                        labelDisplayedRows={({ from, to, count }) => {
-                          if (this.state.ordinalNumberFrom !== from) this.setState({ ordinalNumberFrom: from });
-                          return `${from}-${to} ${formatMessageWithValues(intl, "core", "ofPages")} ${count}`;
-                        }}
+                        labelDisplayedRows={({ from, to, count }) =>
+                          `${from}-${to} ${formatMessageWithValues(intl, "core", "ofPages")} ${count}`
+                        }
                         count={count}
                         page={page}
                         rowsPerPage={rowsPerPage}
                         rowsPerPageOptions={rowsPerPageOptions}
-                        SelectProps={{ disabled: this.state.isRowsPerPageLocked }}
                         onRowsPerPageChange={(e) =>
                           !this.state.isRowsPerPageLocked && onChangeRowsPerPage?.(e.target.value)
                         }
                         onPageChange={onChangePage}
+                        slotProps={{
+                          select: { disabled: this.state.isRowsPerPageLocked }
+                        }}
                       />
                     </Box>
                   </TableCell>
@@ -485,7 +547,13 @@ class Table extends Component {
             )}
           </MUITable>
           {(fetching || error) && (
-            <Grid className="loader" container justifyContent="center" alignItems="center">
+            <Grid
+              className="loader"
+              container
+              sx={{
+                justifyContent: "center",
+                alignItems: "center"
+              }}>
               <ProgressOrError progress={items?.length && fetching} error={error} />
             </Grid>
           )}

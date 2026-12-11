@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchUsersSummaries } from "./actions";
-import { makeStore, mockModulesManager } from "../testing";
+import { fetchUser, fetchUsersSummaries } from "./actions";
+import { globalId, makeStore, mockModulesManager } from "../testing";
 
 // redux-api-middleware reads the status and, for a JSON content type, the body.
 const graphqlAnswer = (body) => ({
@@ -38,5 +38,34 @@ describe("fetchUsersSummaries", () => {
     await makeStore().dispatch(fetchUsersSummaries(mockModulesManager(), ["first: 10"]));
 
     expect(sent(fetchMock).query).toMatch(/iUser\{(?:[^{}]|\{[^{}]*\})*\bactive\b/);
+  });
+});
+
+const withFlag = (secondFactor) =>
+  mockModulesManager({
+    getConf: (module, key, defaultValue) => (key === "App.secondFactor" ? secondFactor : defaultValue),
+  });
+
+const USER_ID = globalId("UserGQLType", "3f2b6a3e-0c9d-4b7e-9c1a-1d2e3f4a5b6c");
+
+describe("fetchUser", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(graphqlAnswer(noUsers));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it("asks for the second-factor status while the feature is on", async () => {
+    await makeStore().dispatch(fetchUser(withFlag(true), USER_ID));
+
+    expect(sent(fetchMock).query).toContain("hasSecondFactor");
+  });
+
+  it("sends the query it always has while the feature is off", async () => {
+    await makeStore().dispatch(fetchUser(withFlag(false), USER_ID));
+
+    expect(sent(fetchMock).query).not.toContain("hasSecondFactor");
   });
 });

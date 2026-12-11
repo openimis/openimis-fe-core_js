@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RSAA } from "redux-api-middleware";
 import { applyMiddleware, createStore } from "redux";
 
-import { graphqlMutation, initialize } from "./actions";
+import { graphqlMutation, initialize, login } from "./actions";
 import { getLocalStorage } from "./helpers/useLocalStorage";
 import reducer from "./reducer";
+import { makeStore } from "./testing";
 
 /** redux-thunk is an assembly dependency; the two lines it contributes are cheaper to inline. */
 const thunk =
@@ -225,5 +226,65 @@ describe("initialize", () => {
 
     expect(requests.some((r) => r.query?.includes("getCsrfToken"))).toBe(false);
     expect(getLocalStorage("csrfToken")).toBe("cookie-token");
+  });
+});
+
+// redux-api-middleware reads the status and, for a JSON content type, the body.
+const graphqlAnswer = (body) => ({
+  ok: true,
+  status: 200,
+  headers: new Headers({ "Content-Type": "application/json" }),
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+
+const refusal = (code, extensions = {}) => ({
+  data: { tokenAuth: null },
+  errors: [{ message: code, extensions: { code, ...extensions } }],
+});
+
+const sent = (fetchMock) => JSON.parse(fetchMock.mock.calls[0][1].body);
+
+describe("login", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it("sends the mutation it always has when no code is given", async () => {
+    fetchMock.mockResolvedValue(graphqlAnswer(refusal("SECOND_FACTOR_REQUIRED")));
+
+    await makeStore().dispatch(login({ username: "alice", password: "password" }));
+
+    const { query, variables } = sent(fetchMock);
+    expect(query).not.toContain("otp");
+    expect(variables).toEqual({ username: "alice", password: "password" });
+  });
+
+  it("declares and sends otp when a code is given", async () => {
+    fetchMock.mockResolvedValue(graphqlAnswer(refusal("INVALID_SECOND_FACTOR")));
+
+    await makeStore().dispatch(login({ username: "alice", password: "password", otp: "123456" }));
+
+    const { query, variables } = sent(fetchMock);
+    expect(query).toContain("$otp: String");
+    expect(query).toContain("otp: $otp");
+    expect(variables.otp).toBe("123456");
+  });
+
+  it("returns the refusal's extensions alongside its code", async () => {
+    fetchMock.mockResolvedValue(
+      graphqlAnswer(refusal("SECOND_FACTOR_THROTTLED", { lockedUntil: "2026-09-17T10:00:00+00:00" })),
+    );
+
+    const result = await makeStore().dispatch(login({ username: "alice", password: "password", otp: "000000" }));
+
+    expect(result).toEqual({
+      loginStatus: "CORE_AUTH_ERR",
+      message: "SECOND_FACTOR_THROTTLED",
+      extensions: { code: "SECOND_FACTOR_THROTTLED", lockedUntil: "2026-09-17T10:00:00+00:00" },
+    });
   });
 });

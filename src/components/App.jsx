@@ -18,6 +18,7 @@ import { useAuthentication, useBoolean } from "../helpers/hooks";
 import { useLocalStorage, setLocalStorage } from "../helpers/useLocalStorage";
 import ForgotPasswordPage from "../pages/ForgotPasswordPage";
 import SetPasswordPage from "../pages/SetPasswordPage";
+import EnrolSecondFactorPage from "../pages/EnrolSecondFactorPage";
 import { onLogout } from "../helpers/utils";
 import { RIGHT_VIEW_EU_MODAL } from "../constants";
 import NotFoundPage from "./NotFoundPage";
@@ -186,6 +187,7 @@ const App = (props) => {
             <Route path="/login" element={<LoginPage {...others} />} />
             <Route path="/forgot_password" element={<ForgotPasswordPage {...others} />} />
             <Route path="/set_password" element={<SetPasswordPage {...others} />} />
+            <Route path="/second_factor/enrol" element={<EnrolSecondFactorPage {...others} />} />
             {unauthenticatedRoutes.map((route) => (
               <Route
                 key={route.path}

@@ -145,7 +145,8 @@ export const DEFAULT = {
   // "auto" hides the standalone LanguageQuickPicker only when an app-bar
   // dropdown already offers language; true/false force it on or off.
   LANGUAGE_QUICK_PICKER: "auto",
-}
+  SECOND_FACTOR: false,
+};
 
 export const EXPORT_FILE_FORMATS = {
   // By default, the export file format is CSV

@@ -570,12 +570,18 @@ export function saveCurrentUserDefaultRowsPerPage(defaultRowsPerPage, clientMuta
   };
 }
 
-export function login(credentials) {
+/**
+ * `withWarnings` adds `warnings` to the tokenAuth selection. It is off unless
+ * the caller asks, because a backend without that field refuses the whole
+ * document, which would break every login. fe-core asks only when
+ * `auth.breakGlassWarnings` is configured (OP-3381).
+ */
+export function login(credentials, { withWarnings = false } = {}) {
   return async (dispatch) => {
     if (credentials) {
       const mutation = `mutation authenticate($username: String!, $password: String!) {
             tokenAuth(username: $username, password: $password) {
-              refreshExpiresIn
+              refreshExpiresIn${withWarnings ? "\n              warnings" : ""}
             }
           }`;
 
@@ -603,8 +609,9 @@ export function login(credentials) {
           setLocalStorage("csrfToken", csrfToken);
         }
 
+        const warnings = response.payload?.data?.tokenAuth?.warnings ?? [];
         const action = await dispatch(loadUser());
-        return { loginStatus: action.type, message: action?.payload?.response?.detail ?? "" };
+        return { loginStatus: action.type, message: action?.payload?.response?.detail ?? "", warnings };
       } catch (error) {
         dispatch(authError({ message: error.message }));
         return { loginStatus: "CORE_AUTH_ERR", message: error.message };

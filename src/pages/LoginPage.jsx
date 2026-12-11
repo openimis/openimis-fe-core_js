@@ -8,7 +8,8 @@ import { useModulesManager } from "../helpers/modules";
 import Helmet from "../helpers/Helmet";
 import { useAuthentication } from "../helpers/hooks";
 import Contributions from "./../components/generics/Contributions";
-import { baseApiUrl } from "../actions";
+import { useDispatch } from "react-redux";
+import { baseApiUrl, coreAlert } from "../actions";
 import { DEFAULT, SAML_LOGIN_PATH } from "../constants";
 import GetIconComponent from "../helpers/icons";
 
@@ -36,6 +37,9 @@ const StyledLoginPage = styled("div")(({ theme }) => ({
 const LOGIN_PAGE_CONTRIBUTION_KEY = "core.LoginPage";
 const LOGIN_PAGE_MPASS_CONTRIBUTION_KEY = "workerVoucher.MPassLoginButton";
 
+/** tokenAuth warning: a break-glass superuser signed in with no local second factor. */
+const BREAK_GLASS_NO_SECOND_FACTOR = "BREAK_GLASS_NO_SECOND_FACTOR";
+
 const LoginPage = ({ logo }) => {
   const history = useHistory();
   const modulesManager = useModulesManager();
@@ -47,6 +51,10 @@ const LoginPage = ({ logo }) => {
   const showMPassProvider = modulesManager.getConf("fe-core", "LoginPage.showMPassProvider", false);
   const linkToUserGuide = modulesManager.getConf("fe-core", "LoginPage.linkToUserGuide", "https://docs.openimis.org/");
   const enablePublicPage = modulesManager.getConf("fe-core", "App.enablePublicPage", DEFAULT.ENABLE_PUBLIC_PAGE);
+  // Off by default: asking a backend without break-glass support for the
+  // tokenAuth warnings field would fail every login (OP-3381).
+  const breakGlassWarnings = modulesManager.getConf("fe-core", "auth.breakGlassWarnings", false);
+  const dispatch = useDispatch();
 
   useEffect(() => {
     if (auth.isAuthenticated && auth.isInitialized) {
@@ -64,18 +72,29 @@ const LoginPage = ({ logo }) => {
     setAuthenticating(true);
 
     try {
-      const response = await auth.login(credentials);
+      const response = await auth.login(credentials, { withWarnings: breakGlassWarnings });
       if (response.payload?.errors?.length) {
         handleLoginError(response.payload.errors[0].message);
         return;
       }
 
-      const { loginStatus, message } = response;
+      const { loginStatus, message, warnings } = response;
       setServerResponse({ loginStatus, message });
 
       if (loginStatus === "CORE_AUTH_ERR") {
         setAuthenticating(false);
       } else {
+        if (warnings?.includes(BREAK_GLASS_NO_SECOND_FACTOR)) {
+          // Raised here and shown by the app-wide alert dialog, so it is still
+          // on screen after the redirect below.
+          dispatch(
+            coreAlert({
+              type: "warning",
+              title: formatMessage("core.LoginPage.breakGlassNoSecondFactor.title"),
+              message: formatMessage("core.LoginPage.breakGlassNoSecondFactor.message"),
+            }),
+          );
+        }
         history.push("/");
       }
     } catch (error) {
@@ -91,6 +110,7 @@ const LoginPage = ({ logo }) => {
   const errorMessages = {
     INCORRECT_CREDENTIALS: formatMessage("core.LoginPage.authError"),
     HF_CONTRACT_INVALID: formatMessage("core.LoginPage.authErrorHealthFacilityContractInvalid"),
+    LOCAL_LOGIN_DISABLED: formatMessage("core.LoginPage.authErrorLocalLoginDisabled"),
     GENERAL: formatMessage("core.LoginPage.authErrorGeneral"),
   };
 

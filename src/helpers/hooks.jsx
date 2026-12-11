@@ -206,7 +206,7 @@ export const useAuthentication = () => {
     isAuthenticated: Boolean(user),
     isInitialized,
     initialize: () => dispatch(initialize()),
-    login: (credentials) => dispatch(login(credentials)),
+    login: (credentials, options) => dispatch(login(credentials, options)),
     refresh,
     logout: () => dispatch(logout()),
   };

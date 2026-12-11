@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { RSAA } from "redux-api-middleware";
 import { applyMiddleware, createStore } from "redux";
 
-import { graphqlMutation, initialize } from "./actions";
+import { graphqlMutation, initialize, login } from "./actions";
 import { getLocalStorage } from "./helpers/useLocalStorage";
 import reducer from "./reducer";
 
@@ -225,5 +225,25 @@ describe("initialize", () => {
 
     expect(requests.some((r) => r.query?.includes("getCsrfToken"))).toBe(false);
     expect(getLocalStorage("csrfToken")).toBe("cookie-token");
+  });
+});
+
+describe("login warnings (OP-3381)", () => {
+  const sentQuery = async (options) => {
+    const queries = [];
+    const { store } = setup((query, variables) => {
+      queries.push(query);
+      return { data: null, errors: [{ message: "INCORRECT_CREDENTIALS" }] };
+    });
+    await store.dispatch(login({ username: "root", password: "password" }, options));
+    return queries[0];
+  };
+
+  it("leaves tokenAuth's selection as it always was by default", async () => {
+    expect(await sentQuery()).not.toContain("warnings");
+  });
+
+  it("selects warnings when asked to", async () => {
+    expect(await sentQuery({ withWarnings: true })).toMatch(/tokenAuth\([^)]*\)\s*\{\s*refreshExpiresIn\s+warnings\s*\}/);
   });
 });

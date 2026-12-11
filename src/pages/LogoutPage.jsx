@@ -4,6 +4,7 @@ import { useDispatch } from "react-redux";
 import { coreAlert } from "../actions";
 import { useHistory } from "../helpers/history";
 import { useModulesManager } from "../helpers/modules";
+import { forgetIdToken, oidcConfig, oidcEndSessionUrl, storedIdToken } from "../helpers/oidc";
 import { onLogout, redirectToSamlLogout } from "../helpers/utils";
 
 const LogoutPage = () => {
@@ -29,6 +30,18 @@ const LogoutPage = () => {
                 "If you are on a shared device, close the browser and tell your administrator.",
             ),
           );
+        }
+        // After the mutation, never before: it records this login's session id
+        // as revoked, and the redirect below unloads the page.
+        const endSession = oidcEndSessionUrl(oidcConfig(modulesManager), {
+          origin: window.location.origin,
+          basePath: process.env.PUBLIC_URL || "",
+          idToken: storedIdToken(),
+        });
+        if (endSession) {
+          forgetIdToken();
+          window.location.assign(endSession);
+          return;
         }
         history.push("/");
       }

@@ -82,6 +82,7 @@ import SelectDialog from "./components/dialogs/SelectDialog";
 import ResponsiveDialog from "./components/dialogs/ResponsiveDialog";
 import AdvancedFiltersDialog from "./components/dialogs/AdvancedFiltersDialog";
 import WarningBox from "./components/generics/WarningBox";
+import BusinessObjectPicker from "./components/generics/BusinessObjectPicker";
 import TabPanel from "./components/generics/TabPanel";
 import MetadataViewer from "./components/generics/MetadataViewer";
 import {
@@ -103,6 +104,7 @@ import {
   fetchCustomFilter,
   fetchPasswordPolicy,
   loadUser,
+  fetchCurrentUserBusinessAccesses,
 } from "./actions";
 import {
   formatMessage,
@@ -148,6 +150,17 @@ import {
   useGraphqlMutation,
   useAuthentication,
   useUserQuery,
+  useCurrentUser,
+  useRights,
+  useHasPerms,
+  useHasPermsAnywhere,
+  useHasAnyPerms,
+  useHasAnyPermsInRange,
+  useHasBusinessAccess,
+  useBusinessObject,
+  useBusinessObjects,
+  useUserBusinessAccesses,
+  useHasUserLinkType,
 } from "./helpers/hooks";
 import {
   useLocalStorage,
@@ -187,8 +200,9 @@ import {
   GRID_RESPONSIVE_FULL,
   GRID_RESPONSIVE_HALF,
 } from "./constants/responsiveGrid";
-import { authMiddleware } from "./middlewares";
+import { authMiddleware, rightsMiddleware } from "./middlewares";
 import RefreshAuthToken from "./components/RefreshAuthToken";
+import LoadUserBusinessAccesses from "./components/LoadUserBusinessAccesses";
 import UserActivityReport from "./reports/UserActivityReport";
 import RegistersStatusReport from "./reports/RegistersStatusReport";
 import SearcherActionButton from "./components/generics/SearcherActionButton";
@@ -256,7 +270,7 @@ const DEFAULT_CONFIG = {
       },
     },
   ],
-  "middlewares": [authMiddleware],
+  "middlewares": [authMiddleware, rightsMiddleware],
   "refs": [
     { key: "core.JournalDrawer.pollInterval", ref: 2000 },
     { key: "core.YearPicker", ref: YearPicker },
@@ -277,7 +291,7 @@ const DEFAULT_CONFIG = {
     { key: "admin.userNew", ref: ROUTE_ADMIN_USER_NEW },
     { key: "admin.PaymentPointManagerPicker", ref: PaymentPointManagerPicker },
   ],
-  "core.Boot": [RefreshAuthToken],
+  "core.Boot": [RefreshAuthToken, LoadUserBusinessAccesses],
   "core.Router": [
     {
       path: ROUTE_ROLES,
@@ -352,6 +366,9 @@ export function combine(...hocs) {
 }
 
 export * from "./helpers/utils";
+export * from "./helpers/rights";
+export * from "./helpers/business-objects";
+export * from "./helpers/uba-link-types";
 export { injectIntl } from "./helpers/i18n";
 export {
   Tab,
@@ -432,6 +449,7 @@ export {
   FatalError,
   AlertForwarder,
   WarningBox,
+  BusinessObjectPicker,
   TabPanel,
   MetadataViewer,
   SelectInput,
@@ -473,6 +491,18 @@ export {
   useGraphqlQuery,
   useGraphqlMutation,
   useUserQuery,
+  useCurrentUser,
+  useRights,
+  useHasPerms,
+  useHasPermsAnywhere,
+  useHasAnyPerms,
+  useHasAnyPermsInRange,
+  useHasBusinessAccess,
+  useBusinessObject,
+  useBusinessObjects,
+  useUserBusinessAccesses,
+  useHasUserLinkType,
+  fetchCurrentUserBusinessAccesses,
   ConfirmDialog,
   useAuthentication,
   useBoolean,

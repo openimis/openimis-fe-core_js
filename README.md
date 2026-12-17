@@ -24,7 +24,8 @@ It is dedicated to be deployed as a module of [openimis-fe_js](https://github.co
 - `Help`: main menu entry for Help (link to manual)
 - `Logout`: main menu entry to logout
 - `ErrorPage`: displays error messages with status, title, and optional logo. Includes navigation button to the homepage.
-- `PermissionCheck`: controls access to content based on user rights (403 error). Renders content if user has required rights, otherwise shows `ForbiddenPage`.
+- `PermissionCheck`: controls access to a route based on user rights (403 error). Renders content if the user has any of the required rights - counting the rights they only hold where they are linked (UBA bag), a route being a navigation level gate - otherwise shows `ForbiddenPage`.
+- `LoadUserBusinessAccesses`: `core.Boot` component loading the UserBusinessAccess links of the current user (renders nothing)
 - `ForbiddenPage`: shown when a user lacks permission to access a specific page or resource. Displays an access denied message.
 - `NotFoundPage`: appears when a user visits a non-existent route (404 error). Informs the user that the page is unavailable and suggests navigation option.
 - `InternalServerErrorPage`: displays a message for a 500 Internal Server Error, informing users of a server-side issue in the application.
@@ -50,6 +51,7 @@ It is dedicated to be deployed as a module of [openimis-fe_js](https://github.co
 - `SearcherActionButton`: represents an action button used within a search interface.
 - `Form`: generic form. Manage dirty state, displays add/save button,...
 - `Table`: generic table. Headers (with -sort-actions), rows, optional setting - showOrdinalNumber that will show column with ordinal number as first column, ...
+- `BusinessObjectPicker`: picks one object of a `<app_label>.<model>` type through whichever picker its module registered, so a generic screen naming objects by their content type needs no knowledge of them (cfr. the *business objects* helper)
 
 ## Role Right Translation Management
 
@@ -155,9 +157,34 @@ Whenever the **individual** global schema changes (you add or remove a filter fi
 ### redux actions helpers
 
 - `journalize`: helper to trigger the `CORE_MUTATION_ADD` action (which register a mutation in the journal)
+- `fetchCurrentUserBusinessAccesses`: load the UserBusinessAccess links of the current user, what the UBA rights are granted through
 - `graphql`: helper to send the GraphQL queries (HTTP POST) and dispatch appropriate actions to redux
 - `coreAlert`: helper to open the alert modal pop (cfr. AlertDialog)
 - `coreConfirm`: helper to open the confirm modal pop (cfr. ConfirmDialog)
+
+### rights
+
+- `hasPerms`: does the user hold that right? The frontend counterpart of the backend `has_perms`
+- `hasPermsAnywhere`: does the user hold that right *somewhere*? The navigation level check (main menu, route guard)
+- `hasAnyPerms`, `hasAnyPermsInRange`: any of those rights / any right in a range
+- `hasBusinessAccess`: is the user linked to that business object, under the demanded credential (UBA link type)?
+- `hasUserLinkType`: does the user hold that credential anywhere? The replacement for testing a role name
+- `useUbaLinkTypes`, `ubaLinkTypeLabelKey`, `formatUbaLinkTypeLabel`: the credentials (UBA link types) of the backend registry, labelled for the current language - a deployment translates one by adding `core.uba.link_type.<code>` to its own file, the registry's label being the fallback
+- `useHasPerms`, `useHasPermsAnywhere`, `useHasBusinessAccess`, `useHasUserLinkType`, `useUserBusinessAccesses`, `useRights`, `useCurrentUser`: the reactive counterparts, for function components
+- `selectUserRights`: the `state.core.user.i_user.rights` selector, to be used in `mapStateToProps`
+
+  Note: no user has to be passed, it is read from the redux store. Rights come in two bags since the
+  User Business Access feature (globally granted vs. granted only on the objects the user is linked to),
+  which changes *which* check a call site needs: **[read `docs/rights.md`](docs/rights.md)** before using them.
+
+### business objects
+
+- `registerBusinessObject`: declare, for a Django `<app_label>.<model>` type, the published picker selecting one, the projection querying one and the translation key naming the type. A module may also contribute a `core.businessObject.<app_label>.<model>` ref instead of importing the registry
+- `getBusinessObject`, `getBusinessObjectModels`, `getBusinessObjectProjection`, `formatBusinessObjectLabel`, `businessObjectId`: read it back
+- `useBusinessObjects` / `useBusinessObject`: name stored `{ model, objectId }` references, one batched query using the relay `node` field and each type's projection
+- `formatBusinessObjectsQuery`, `parseBusinessObjectsResult`, `businessObjectNodeId`, `businessObjectReferenceKey`: the pure pieces of that resolution
+
+  Note: read by `BusinessObjectPicker` and by the user business accesses (UBA) screens, where an object is only known by its content type and id. Core registers no type: the module owning a model registers it.
 
 ### api
 

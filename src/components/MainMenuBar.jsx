@@ -13,6 +13,7 @@ import {
 } from "../helpers/utils";
 import MainMenuContribution from "./generics/MainMenuContribution";
 import GetIconComponent from "../helpers/icons";
+import { getGrantedRights, selectCurrentUser } from "../helpers/rights";
 
 function getMenus(modulesManager, key, rights, menuVariant, history, intl) {
   // Get backend overrides
@@ -92,7 +93,10 @@ const MainMenuBar = ({ children = null, contributionKey, reverse = false, menuVa
   const modulesManager = useModulesManager();
   const toast = useToast();
   const history = useHistory();
-  const rights = useSelector((state) => state.core?.user?.i_user?.rights || []);
+  // a menu entry is a navigation level gate: a right the user only holds where they are
+  // linked (the UBA bag) shows it too, as PermissionCheck opens its route (docs/rights.md)
+  const user = useSelector(selectCurrentUser);
+  const rights = useMemo(() => getGrantedRights({ user, anywhere: true }), [user]);
   const components = useMemo(() => {
     const comps = getMenus(modulesManager, contributionKey, rights, menuVariant, history, intl);
     if (reverse) {

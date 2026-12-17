@@ -8,6 +8,11 @@ export const RIGHT_ENROLMENTOFFICER = 121501;
 export const RIGHT_CLAIMADMINISTRATOR = 121601;
 export const RIGHT_PAYERS = 121801;
 export const RIGHT_LOCATIONS = 121901;
+// User Business Access (UBA) administration, see core.apps DJANGO_PERMS "userBusinessAccess"
+export const RIGHT_USER_BUSINESS_ACCESS_SEARCH = 122501;
+export const RIGHT_USER_BUSINESS_ACCESS_CREATE = 122502;
+export const RIGHT_USER_BUSINESS_ACCESS_UPDATE = 122503;
+export const RIGHT_USER_BUSINESS_ACCESS_DELETE = 122504;
 
 export const RIGHT_USERS = 121701;
 export const RIGHT_USER_SEARCH = 121701;

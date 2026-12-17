@@ -99,5 +99,15 @@
   "admin.password.medium": "Medium",
   "admin.password.strong": "Password is strong.",
   "admin.password.veryStrong": "Password is very strong.",
-  "admin.password.unknownScore": "Unknown score."
+  "admin.password.unknownScore": "Unknown score.",
+  "admin.UserBusinessAccessesPanel.title": "Business accesses",
+  "admin.UserBusinessAccessesPanel.hint": "The credentials the user acts under on business objects (claim administrator of a health facility, enrolment officer of a village, ...). Rights granted only where the user is linked apply on these objects. Changes are saved at once, apart from the user.",
+  "admin.UserBusinessAccessesPanel.table.linkType": "Credential",
+  "admin.UserBusinessAccessesPanel.table.businessObject": "Object",
+  "admin.UserBusinessAccessesPanel.table.newRow": "Add a business access",
+  "admin.UserBusinessAccessesPanel.table.saveRow": "Save the business access",
+  "admin.UserBusinessAccessesPanel.delete.confirm.title": "Remove the business access",
+  "admin.UserBusinessAccessesPanel.delete.confirm.message": "Remove the {linkType} access of this user?",
+  "admin.UserBusinessAccessesPanel.mutation.create": "Add a business access to {username}",
+  "admin.UserBusinessAccessesPanel.mutation.delete": "Remove a business access of {username}"
 }

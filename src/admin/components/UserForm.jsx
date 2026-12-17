@@ -30,6 +30,7 @@ import {
 } from "../constants";
 import EnrolmentOfficerFormPanel from "./EnrolmentOfficerFormPanel";
 import ClaimAdministratorFormPanel from "./ClaimAdministratorFormPanel";
+import UserBusinessAccessesPanel from "./UserBusinessAccessesPanel";
 import {
   fetchUser,
   createUser,
@@ -271,6 +272,8 @@ class UserForm extends Component {
             Panels={[
               ...(rights.includes(RIGHT_ENROLMENTOFFICER) ? [EnrolmentOfficerFormPanel] : []),
               ...(rights.includes(RIGHT_CLAIMADMINISTRATOR) ? [ClaimAdministratorFormPanel] : []),
+              // shown on a saved user only, gated by the UBA query right inside the panel
+              UserBusinessAccessesPanel,
             ]}
             user={user}
             onEditedChanged={this.onEditedChanged}

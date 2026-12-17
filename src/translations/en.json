@@ -35,6 +35,8 @@
   "core.businessObject.label": "Object",
   "core.businessObject.objectId": "Object identifier",
   "core.businessObject.objectId.placeholder": "Identifier of the object",
+  "core.businessObject.location.healthfacility": "Health facility",
+  "core.businessObject.location.location": "Location",
   "core.roleManagement.CreateRole.mutationLabel": "Create Role {label}",
   "core.roleManagement.DeleteRole.mutationLabel": "Delete Role {label}",
   "core.roleManagement.deleteButton.tooltip": "Delete",

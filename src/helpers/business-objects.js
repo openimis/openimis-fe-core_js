@@ -24,8 +24,8 @@ import { decodeId } from "./api";
  * `BusinessObjectPicker` is the component reading it, and `useBusinessObjects` the hook
  * naming stored objects: something referencing an object by its content type only holds
  * its identifier, so `gqlType` + the projection turn that identifier back into the object
- * itself, through the relay `node` root field. Core registers no type itself: the module
- * owning a model, and the UBA link types declared on it, registers it.
+ * itself, through the relay `node` root field. Core seeds the two location types the
+ * backend core's own UBA credentials (CLAIM_ADMIN, ENROLMENT) are declared on.
  */
 const REGISTRY = {};
 
@@ -146,3 +146,22 @@ export function businessObjectId(object) {
   if (!object) return null;
   return object.id ? decodeId(object.id) : object.uuid ?? null;
 }
+
+// The types core's own UBA credentials are declared on (openimis-be-core_py: CLAIM_ADMIN on
+// a health facility, ENROLMENT on a village). The location module publishes both pickers,
+// and a village is a location: the level belongs to the credential rather than to the
+// type, so a caller demanding another level overrides it through `pickerProps`.
+registerBusinessObject("location.healthfacility", {
+  labelKey: "businessObject.location.healthfacility",
+  pubRef: "location.HealthFacilityPicker",
+  projectionRef: "location.HealthFacilityPicker.projection",
+  gqlType: "HealthFacilityGQLType",
+});
+
+registerBusinessObject("location.location", {
+  labelKey: "businessObject.location.location",
+  pubRef: "location.LocationPicker",
+  projection: ["id", "uuid", "code", "name", "type"],
+  gqlType: "LocationGQLType",
+  pickerProps: { locationLevel: 3 },
+});

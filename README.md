@@ -184,7 +184,7 @@ Whenever the **individual** global schema changes (you add or remove a filter fi
 - `useBusinessObjects` / `useBusinessObject`: name stored `{ model, objectId }` references, one batched query using the relay `node` field and each type's projection
 - `formatBusinessObjectsQuery`, `parseBusinessObjectsResult`, `businessObjectNodeId`, `businessObjectReferenceKey`: the pure pieces of that resolution
 
-  Note: read by `BusinessObjectPicker` and by the user business accesses (UBA) screens, where an object is only known by its content type and id. Core registers no type: the module owning a model registers it.
+  Note: read by `BusinessObjectPicker` and by the user business accesses (UBA) screens, where an object is only known by its content type and id. Core seeds `location.healthfacility` and `location.location`, the models core's own credentials (CLAIM_ADMIN, ENROLMENT) are held on; any other module registers its own.
 
 ### api
 

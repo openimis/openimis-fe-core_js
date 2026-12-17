@@ -58,9 +58,12 @@ A link carries no right. Its `link_type` is the *credential* the user acts under
 object — `CLAIM_ADMIN`, or a deployment's own `HF_ACCOUNTANT` — a code registered through
 `core.uba_link_types` by the module that owns the model it is held on, **not** an openIMIS
 role: roles are deployment data that get renamed and duplicated, a code is stable, and the
-same person may hold several credentials on one object (one row each). Core declares no
-credential of its own: the codes used in the examples here (`CLAIM_ADMIN` on a health
-facility) stand for whatever the deployment's modules register.
+same person may hold several credentials on one object (one row each). Backend core
+registers the two health insurance credentials, `CLAIM_ADMIN` on a health facility and
+`ENROLMENT` on a village, when the location module is installed; any other module registers
+its own. Links are written by `createUserBusinessAccess` / `updateUserBusinessAccess` /
+`deleteUserBusinessAccess` (the user form's *Business accesses* panel), never through
+`createUser` / `updateUser`.
 
 ```
                   hasPerms(right, accessRequirements?)

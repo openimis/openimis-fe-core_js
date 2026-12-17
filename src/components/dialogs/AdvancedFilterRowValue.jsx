@@ -76,6 +76,12 @@ const AdvancedFilterRowValue = ({
       onChange: onAttributeChange("value"),
     };
 
+    // A field that declares its own options is chosen from a list, whatever its type; the code is the value.
+    const fieldOptions = customFilters?.find((customFilter) => customFilter.field === currentFilter.field)?.options;
+    if (Array.isArray(fieldOptions) && fieldOptions.length > 0) {
+      return <SelectInput options={fieldOptions} {...commonProps} />;
+    }
+
     switch (type) {
       case BOOLEAN:
         return <SelectInput options={BOOL_OPTIONS} {...commonProps} />;
